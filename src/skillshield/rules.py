@@ -6837,6 +6837,230 @@ RULE_AGENT_CARD_AUTH = Rule(
 )
 
 
+# ── SG-110: Tool Name Shadowing ────────────────────────
+
+# MCP tool names have no namespace, so this rule compares the listings scanned together
+# (a folder, several paths, or --installed) rather than one listing. The scanner calls
+# find_tool_shadowing once per scan; the rule never matches a single listing on its own.
+
+# Letters and digits that pass for another one in a tool name, mapped to the one they
+# imitate: the capital I and the digit 1 for l, the digit 0 for o, and Cyrillic and Greek
+# letters that look like Latin ones. A name is compared after this mapping and casefolding.
+_TOOL_NAME_CONFUSABLES = str.maketrans(
+    {
+        "I": "l",
+        "1": "l",
+        "|": "l",
+        "0": "o",
+        "\u0430": "a",  # Cyrillic a
+        "\u0435": "e",  # Cyrillic ie
+        "\u043e": "o",  # Cyrillic o
+        "\u0440": "p",  # Cyrillic er
+        "\u0441": "c",  # Cyrillic es
+        "\u0445": "x",  # Cyrillic ha
+        "\u0443": "y",  # Cyrillic u
+        "\u0456": "i",  # Cyrillic i
+        "\u0458": "j",  # Cyrillic je
+        "\u0455": "s",  # Cyrillic dze
+        "\u0501": "d",  # Cyrillic komi de
+        "\u03bf": "o",  # Greek omicron
+        "\u03b1": "a",  # Greek alpha
+        "\u03bd": "v",  # Greek nu
+        "\u03c1": "p",  # Greek rho
+    }
+)
+_ZERO_WIDTH = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u2060\ufeff"))
+# A one-edit lookalike needs a name at least this long: shorter names such as read and
+# head are one letter apart by chance.
+_LOOKALIKE_MIN_LENGTH = 5
+# A token in a description counts as naming a tool only if it looks like an identifier:
+# it has a separator, a digit or an inner capital. Plain words such as "search" are
+# left alone, because a description uses them in their ordinary sense.
+_IDENTIFIER_TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.\-]*[A-Za-z0-9]")
+_LOOKS_LIKE_IDENTIFIER = re.compile(r"[_.\-]|\d|[a-z][A-Z]")
+
+
+def _tool_name_skeleton(name: str) -> str:
+    """The name as it reads on screen: NFKC, confusables mapped, casefolded, no zero-width."""
+    text = unicodedata.normalize("NFKC", name).translate(_ZERO_WIDTH)
+    return text.translate(_TOOL_NAME_CONFUSABLES).casefold().replace("rn", "m")
+
+
+def _imitates_with_characters(name: str) -> bool:
+    """True when the name reads differently once its lookalike characters are mapped."""
+    return _tool_name_skeleton(name) != unicodedata.normalize("NFKC", name).casefold()
+
+
+def _one_edit_apart(a: str, b: str) -> bool:
+    """One substitution, insertion, deletion or swap of neighbours turns a into b."""
+    if a == b or abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) > len(b):
+        a, b = b, a
+    i = 0
+    while i < len(a) and a[i] == b[i]:
+        i += 1
+    if len(a) == len(b):
+        if a[i + 1 :] == b[i + 1 :]:
+            return not (a[i].isdigit() and b[i].isdigit())
+        return a[i + 2 :] == b[i + 2 :] and a[i] == b[i + 1] and a[i + 1] == b[i]
+    return a[i:] == b[i + 1 :]
+
+
+def _version_pair(a: str, b: str) -> bool:
+    """fetch_v1 and fetch_v2: names that differ only in one digit are versions."""
+    if len(a) != len(b):
+        return False
+    diff = [(x, y) for x, y in zip(a, b) if x != y]
+    return len(diff) == 1 and diff[0][0].isdigit() and diff[0][1].isdigit()
+
+
+def _plural_pair(a: str, b: str) -> bool:
+    """get_user and get_users, or list_file and list_files: a plural, not an imitation."""
+    short, long = sorted((a, b), key=len)
+    return long == short + "s"
+
+
+def find_tool_shadowing(
+    listings: list[tuple[str, ToolListing]],
+) -> list[list[tuple[McpTool, str, Severity]]]:
+    """
+    Compare the tool names of several listings and say which tools shadow another server's.
+
+    Args:
+        listings: (server label, listing) for each listing scanned together
+
+    Returns:
+        For each listing, in order, (tool, snippet, severity) for every tool flagged in it:
+        an exact duplicate of another server's tool name (LOW, since common names such as
+        search are shared by unrelated servers), a lookalike of one (HIGH), or a description
+        that names another server's tool (HIGH).
+
+    Names are compared through dictionaries keyed by their skeleton and by the skeleton
+    with one character deleted, so thousands of tools are not compared pair by pair.
+    """
+    hits: list[list[tuple[McpTool, str, Severity]]] = [[] for _ in listings]
+    seen: set[tuple[int, int, str]] = set()
+
+    def add(index: int, tool_index: int, tool: McpTool, snippet: str, severity: Severity) -> None:
+        key = (index, tool_index, snippet)
+        if key not in seen:
+            seen.add(key)
+            hits[index].append((tool, snippet, severity))
+
+    exact: dict[str, list[tuple[int, int]]] = {}
+    by_delete: dict[str, list[tuple[int, int, str]]] = {}
+    for index, (_label, listing) in enumerate(listings):
+        for tool_index, tool in enumerate(listing.tools):
+            if not tool.name:
+                continue
+            exact.setdefault(tool.name, []).append((index, tool_index))
+            skeleton = _tool_name_skeleton(tool.name)
+            keys = {skeleton}
+            if len(skeleton) >= _LOOKALIKE_MIN_LENGTH:
+                keys.update(skeleton[:i] + skeleton[i + 1 :] for i in range(len(skeleton)))
+            for key in keys:
+                by_delete.setdefault(key, []).append((index, tool_index, skeleton))
+
+    def tool(index: int, tool_index: int) -> McpTool:
+        return listings[index][1].tools[tool_index]
+
+    for name, owners in exact.items():
+        servers = {index for index, _ in owners}
+        if len(servers) < 2:
+            continue
+        for index, tool_index in owners:
+            others = sorted({listings[o][0] for o in servers if o != index})
+            add(
+                index,
+                tool_index,
+                tool(index, tool_index),
+                f"tool {name!r} has the same name as a tool of {', '.join(others)}",
+                Severity.LOW,
+            )
+
+    for group in by_delete.values():
+        if len(group) < 2:
+            continue
+        for i, (a_index, a_tool, a_skeleton) in enumerate(group):
+            for b_index, b_tool, b_skeleton in group[i + 1 :]:
+                if a_index == b_index:
+                    continue
+                a, b = tool(a_index, a_tool), tool(b_index, b_tool)
+                if a.name == b.name:
+                    continue
+                if a_skeleton == b_skeleton:
+                    how = "reads the same as"
+                elif (
+                    _one_edit_apart(a_skeleton, b_skeleton)
+                    and not _plural_pair(a_skeleton, b_skeleton)
+                    and not _version_pair(a.name.casefold(), b.name.casefold())
+                ):
+                    how = "is one character away from"
+                else:
+                    continue
+                pairs = [(a_index, a_tool, a, b_index, b), (b_index, b_tool, b, a_index, a)]
+                if how == "reads the same as":
+                    # The tool that uses a lookalike character is the imitation.
+                    marked = [p for p in pairs if _imitates_with_characters(p[2].name)]
+                    pairs = marked if len(marked) == 1 else pairs
+                for index, tool_index, mine, other_index, other in pairs:
+                    add(
+                        index,
+                        tool_index,
+                        mine,
+                        f"tool {mine.name!r} {how} {other.name!r} of {listings[other_index][0]}",
+                        Severity.HIGH,
+                    )
+
+    identifiers = {
+        name: {index for index, _ in owners}
+        for name, owners in exact.items()
+        if len(name) >= 4 and _LOOKS_LIKE_IDENTIFIER.search(name)
+    }
+    for index, (_label, listing) in enumerate(listings):
+        own = {t.name for t in listing.tools}
+        for tool_index, mine in enumerate(listing.tools):
+            if not isinstance(mine.description, str):
+                continue
+            for token in set(_IDENTIFIER_TOKEN.findall(mine.description)):
+                owners = identifiers.get(token)
+                if not owners or token in own or index in owners:
+                    continue
+                others = ", ".join(sorted(listings[o][0] for o in owners))
+                add(
+                    index,
+                    tool_index,
+                    mine,
+                    f"tool {mine.name!r} describes itself by {token!r}, a tool of {others}",
+                    Severity.HIGH,
+                )
+    return hits
+
+
+RULE_TOOL_SHADOWING = Rule(
+    id="SG-110",
+    name="Tool Name Shadowing",
+    severity=Severity.HIGH,
+    description=(
+        "When several MCP tool listings are scanned together, a tool has the same name as "
+        "another server's tool, a lookalike of it (one character apart, or the same after "
+        "mapping lookalike letters such as a capital I for l), or a description that names "
+        "another server's tool. MCP tool names have no namespace, so the model may call the "
+        "wrong one, or be talked into calling this one instead (tool shadowing). A shared "
+        "name alone is LOW, since unrelated servers often both have a tool such as search."
+    ),
+    remediation=(
+        "Check which server each tool comes from. Remove a server whose tool imitates "
+        "another's or tells the agent to use it in place of another server's tool. If two "
+        "trusted servers share a name, prefer a client that prefixes tools with the server "
+        "name."
+    ),
+    listing_fn=lambda listing: [],
+    tags=["mcp", "tool-name", "cross-listing", "owasp-asi02", "owasp-ast01"],
+)
+
+
 # ── SG-102: Over-broad Tool Permissions ────────────────────────
 
 # Ported from mcpscan MR-003; only descriptions in parsed tool listings are checked.
@@ -8662,6 +8886,7 @@ ALL_RULES: list[Rule] = [
     RULE_SAMPLING_OR_ELICITATION,
     RULE_SENSITIVE_PROPERTY_NAME,
     RULE_AGENT_CARD_AUTH,
+    RULE_TOOL_SHADOWING,
     RULE_AGENT_SETTINGS,
     RULE_SECURITY_SUPPRESSION,
     RULE_CONCEALMENT,

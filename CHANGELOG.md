@@ -4,6 +4,10 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- SG-110, Tool Name Shadowing (HIGH): when several MCP tool listings are scanned together (a folder, several paths, or `--installed`), flags a tool whose name is one character away from another server's tool or reads the same once lookalike letters are mapped (`send_emaiI` next to `send_email`), and a description that names another server's tool, both HIGH, and the same name on two servers as LOW, since unrelated servers often share a name such as `search` (OWASP ASI02, AST01). Names are compared through dictionaries, so thousands of tools stay fast. SG-108 also moves back into the rules table in docs/rules.md (#246, by @ddingddong9).
+
 ## [1.5.0] - 2026-12-12
 
 ### Upgrade notes

@@ -353,6 +353,7 @@ def test_text_rules_do_not_receive_the_listing():
         "SG-107",
         "SG-108",
         "SG-109",
+        "SG-110",
     ]
 
 
