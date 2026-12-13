@@ -16,6 +16,8 @@ In one audit of ClawHub, the OpenClaw skill marketplace, 341 of 2,857 skills wer
 [![Help wanted](https://img.shields.io/github/issues/skillshield-hq/skillshield/help%20wanted?style=flat-square&label=help%20wanted)](https://github.com/skillshield-hq/skillshield/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22)
 [![LinkedIn](https://img.shields.io/badge/-Linda_Oraegbunam-blue?logo=linkedin&style=flat-square)](https://www.linkedin.com/in/linda-oraegbunam/)
 
+Read this in: English · [Español](docs/translations/README.es.md)
+
 ## Join in
 
 SkillShield is shaped by the people who use it. Every release credits its contributors by name: 18 people shipped something in 1.5.0, and [CONTRIBUTORS.md](CONTRIBUTORS.md) credits 45 in all.

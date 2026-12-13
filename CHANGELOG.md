@@ -10,6 +10,9 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 
 - SG-010 no longer flags pricing tables and product text that merely say "free" or "provides": the prize-lure pattern now needs the bait itself (a prize, a win, "claim your reward") or a free offer that asks for credentials, so "free vs Pro vs Team vs Enterprise" and "this library provides" are left alone (#339, by @jaden2dev).
+### Added
+
+- The README is now available in Spanish at `docs/translations/README.es.md`, linked from a "Read this in" line under the badges. (#308, by @pablodt00)
 
 ## [1.5.0] - 2026-12-12
 
