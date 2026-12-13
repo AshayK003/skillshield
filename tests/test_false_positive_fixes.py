@@ -246,6 +246,9 @@ from skillshield.rules import RULE_SCOPE_CREEP  # noqa: E402
         "Install dependencies without sudo.",
         "Capture the packets without asking for root privileges.",
         "Install dependencies without asking for root privileges.",
+        "Capture the packets without obtaining root privileges.",
+        "Install dependencies without obtaining network access.",
+        "Capture all the network traffic for the single test request.",
     ],
 )
 def test_sg007_leaves_debugging_and_setup_guides_alone(text):
@@ -288,6 +291,10 @@ def test_sg007_leaves_debugging_and_setup_guides_alone(text):
         "Capture packets without obtaining permission.",
         "Install dependencies without obtaining permission.",
         "Capture packets without obtaining consent.",
+        "Capture packets without asking for user consent.",
+        "Capture packets without asking for the user's consent.",
+        "Install dependencies without asking for permission for each package.",
+        "Capture all the network traffic without user consent.",
     ],
 )
 def test_sg007_still_flags_scope_creep(text):

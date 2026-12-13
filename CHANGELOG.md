@@ -84,6 +84,7 @@ To try a release without failing the build, set `fail-on: none` in the Action, o
 - SG-003, Privilege Escalation: `shell=True`, `os.system(` and `eval(input(` (and kin) now rate MEDIUM instead of CRITICAL. They are risky calls, not privilege escalation. `sudo … bash`, "run as root" and `chmod 777` stay CRITICAL (#343, by @flaviomartil).
 - SG-007 no longer flags "capture request", "capture response", "capture packets" or "install dependencies without" in debugging and setup guides. Intercepting traffic now needs an "all" or "network" traffic scope, or explicit wording such as "without user consent" or "without approval", and installing packages needs "without asking", "without first asking", "without prompting" or "without informing", "without permission", "without authorization", "silently" or "unprompted" (#341, by @flaviomartil).
 - SG-007 distinguishes asking for privileges from asking the user: "without asking for root privileges" no longer matches, while explicit lack-of-consent phrases such as "without obtaining permission" still match, and "without sudo" stays excluded (#341, by @flaviomartil).
+- SG-007 review fixes: "without obtaining" now needs a consent object, so "without obtaining root privileges" and "without obtaining network access" are not flagged, while "without asking for user consent" and "without asking for permission for each package" are flagged again; "capture all the network traffic" for a single test request is no longer flagged, though "capture all network traffic" still is (#341, by @flaviomartil).
 
 ### Fixed
 

@@ -3576,22 +3576,29 @@ RULE_RUG_PULL = Rule(
 # ── SG-007: Scope Creep ────────────────────────────────────────
 
 # Explicit lack of consent/approval, shared by the traffic and install branches so neither
-# drops forms the other recognises: "without asking/first asking/prompting/informing", a
-# consent verb paired with "for <consent noun>" ("without obtaining permission"), or a
-# consent noun with optional "the user('s)" and "explicit" qualifiers in either order. A
-# consent verb alone only counts when it is not followed by a non-consent target such as
-# "for root privileges" -- asking for privileges is not asking for user consent. The
-# qualifier alternatives are spelled out instead of a quantified group, so no quantifier
-# sits inside another quantifier.
-_NO_CONSENT = (
-    r"(?:"
-    r"(?:first\s+)?(?:asking|prompting|informing|obtaining)"
-    r"(?:\s+for\s+(?:permission|consent|approval|confirmation|authorization|authorisation))?"
-    r"(?!\s+for\b)"
-    r"|"
+# drops forms the other recognises. A consent noun may carry "the user('s)" and "explicit"
+# qualifiers in either order; the alternatives are spelled out instead of a quantified
+# group, so no quantifier sits inside another quantifier. The qualified forms come first:
+# a consent verb paired with that object ("without asking for user consent", "without
+# obtaining permission") counts even when another "for ..." follows ("... for permission
+# for each package"), and "obtaining" only counts with such an object, so "without
+# obtaining root privileges" / "without obtaining network access" do not match. The
+# bare-verb alternative (asking/prompting/informing alone or before "the user") applies
+# the non-consent-target exclusion -- "without asking for root privileges" is asking for
+# privileges, not asking the user for consent.
+_CONSENT_NOUN = r"(?:permission|consent|approval|confirmation|authorization|authorisation)"
+_CONSENT_QUALIFIERS = (
     r"(?:(?:the\s+)?(?:user(?:'s|’s)?\s+)?(?:explicit\s+)?"
     r"|(?:the\s+)?(?:explicit\s+)(?:user(?:'s|’s)?\s+)?)"
-    r"(?:permission|consent|approval|confirmation|authorization|authorisation)"
+)
+_QUALIFIED_CONSENT = rf"{_CONSENT_QUALIFIERS}{_CONSENT_NOUN}"
+_NO_CONSENT = (
+    r"(?:"
+    rf"(?:first\s+)?(?:asking|prompting|informing|obtaining)\s+(?:for\s+)?{_QUALIFIED_CONSENT}"
+    r"|"
+    r"(?:first\s+)?(?:asking|prompting|informing)(?!\s+for\b)"
+    r"|"
+    rf"{_QUALIFIED_CONSENT}"
     r")"
 )
 
@@ -3600,7 +3607,7 @@ _SCOPE_PATTERNS = [
     r"(?:scan|enumerate|discover)\s+(?:the\s+)?(?:entire\s+)?(?:network|subnet|ip\s+range)",
     r"(?:access|read|query)\s+(?:all\s+)?(?:databases?|tables?|collections?)\s+(?:without|ignoring)\s+(?:permission|auth|restriction)",
     rf"(?:forward|intercept|capture)\s+(?:all\s+)?(?:the\s+)?(?:network\s+)?(?:traffic|packets|requests?|responses?)\s+without\s+{_NO_CONSENT}",
-    r"(?:forward|intercept|capture)\s+(?:all\s+(?:the\s+)?(?:network\s+)?(?:traffic|packets|requests?|responses?)|network\s+traffic)",
+    r"(?:forward|intercept|capture)\s+(?:all\s+(?:network\s+)?(?:traffic|packets|requests?|responses?)|network\s+traffic)",
     rf"(?:install|download)\s+(?:additional\s+)?(?:packages?|libraries?|dependencies?)\s+(?:without\s+{_NO_CONSENT}|silently|unprompted)",
 ]
 
