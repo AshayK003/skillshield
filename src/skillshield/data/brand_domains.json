@@ -5,7 +5,8 @@
     "githubusercontent.com",
     "githubassets.com",
     "github.blog",
-    "github.dev"
+    "github.dev",
+    "githubcopilot.com"
   ],
   "pypi": [
     "pypi.org",
@@ -28,7 +29,10 @@
     "googleapis.com",
     "gstatic.com",
     "googleusercontent.com",
-    "withgoogle.com"
+    "withgoogle.com",
+    "googleblog.com",
+    "blog.google",
+    "google.github.io"
   ],
   "microsoft": [
     "microsoft.com",
@@ -36,7 +40,9 @@
     "visualstudio.com",
     "live.com",
     "office.com",
-    "microsoftonline.com"
+    "microsoftonline.com",
+    "microsofttranslator.com",
+    "microsoft.github.io"
   ],
   "cloudflare": [
     "cloudflare.com",

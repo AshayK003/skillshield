@@ -572,3 +572,38 @@ def test_brand_lookalike_scan_is_fast_on_many_urls(text):
     RULE_BRAND_LOOKALIKE_DOMAIN.line_fn(text)
     domains.brand_lookalike_matches(text)
     assert time.perf_counter() - start < 1
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        # Official hosts of the bundled brands, found by the false-positive benchmark.
+        "google.github.io",
+        "microsoft.github.io",
+        "api.githubcopilot.com",
+        "api.cognitive.microsofttranslator.com",
+        "security.googleblog.com",
+        # Placeholders on names reserved for documentation (RFC 2606).
+        "pypi.example.com",
+        "npmjs.mirror.example.org",
+    ],
+)
+def test_official_and_documentation_hosts_are_not_lookalikes(host):
+    from skillshield.domains import matched_brand_lookalike
+
+    assert matched_brand_lookalike(host) is None
+
+
+@pytest.mark.parametrize(
+    "host", ["evil-google.github.io", "google-login.example", "pypi-mirror.example.net.invalid"]
+)
+def test_lookalikes_next_to_the_new_official_hosts_are_still_flagged(host):
+    from skillshield.domains import matched_brand_lookalike
+
+    assert matched_brand_lookalike(host) is not None
+
+
+def test_escaped_regex_text_is_not_a_host():
+    from skillshield.domains import find_url_hosts
+
+    assert find_url_hosts(r"Match `https://github\.com/` in the pattern") == []

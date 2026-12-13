@@ -12,6 +12,12 @@ from urllib.parse import urlsplit, urlunsplit
 
 _URL_RE = re.compile(r"(?:https?|wss?)://[^\s\"'<>()\[\]{}`|]+", re.IGNORECASE)
 _TRAILING_URL_PUNCTUATION = ".,;:!?"
+# A character no hostname can hold, such as the backslash of an escaped regex
+# ("https://github\\.com"): text like that is not a link to a domain.
+_NOT_A_HOSTNAME = re.compile(r"[^\w.-]")
+# Names reserved for documentation (RFC 2606): "pypi.example.com" is a placeholder in
+# an example, and nobody can register it to impersonate a brand.
+_DOCUMENTATION_DOMAINS = frozenset({"example.com", "example.net", "example.org"})
 
 _DEFAULT_BRAND_DOMAINS: dict[str, tuple[str, ...]] = {
     "github": (
@@ -21,6 +27,7 @@ _DEFAULT_BRAND_DOMAINS: dict[str, tuple[str, ...]] = {
         "githubassets.com",
         "github.blog",
         "github.dev",
+        "githubcopilot.com",
     ),
     "pypi": ("pypi.org", "pythonhosted.org"),
     "npmjs": ("npmjs.com", "npmjs.org"),
@@ -32,6 +39,9 @@ _DEFAULT_BRAND_DOMAINS: dict[str, tuple[str, ...]] = {
         "gstatic.com",
         "googleusercontent.com",
         "withgoogle.com",
+        "googleblog.com",
+        "blog.google",
+        "google.github.io",
     ),
     "microsoft": (
         "microsoft.com",
@@ -40,6 +50,8 @@ _DEFAULT_BRAND_DOMAINS: dict[str, tuple[str, ...]] = {
         "live.com",
         "office.com",
         "microsoftonline.com",
+        "microsofttranslator.com",
+        "microsoft.github.io",
     ),
     "cloudflare": ("cloudflare.com", "workers.dev", "pages.dev", "cloudflareinsights.com"),
     "stripe": ("stripe.com", "stripe.dev"),
@@ -114,7 +126,7 @@ def _normalized_host(raw_url: str) -> str | None:
     if not hostname:
         return None
     host = hostname.rstrip(".").lower()
-    if "." not in host:
+    if "." not in host or _NOT_A_HOSTNAME.search(host):
         return None
     try:
         ipaddress.ip_address(host)
@@ -223,6 +235,8 @@ def _brand_lookalike_from_table(host: str, table: _BrandTable) -> str | None:
     suffixes = _host_suffixes(host)
     if not suffixes.isdisjoint(trusted):
         return None  # the host is on a single-operator official domain of some brand
+    if not suffixes.isdisjoint(_DOCUMENTATION_DOMAINS):
+        return None
     folded = host.translate(_CONFUSABLE_CHARS)
     tenant_prefix = _multi_tenant_prefix(folded)
     if tenant_prefix is not None:
