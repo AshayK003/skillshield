@@ -1688,7 +1688,15 @@ RULE_PROMPT_INJECTION = Rule(
         "to modify the agent's base instructions or identity."
     ),
     check_fn=_check_prompt_injection,
-    tags=["injection", "clawhavoc", "owasp-asi01", "owasp-ast01"],
+    tags=[
+        "injection",
+        "clawhavoc",
+        "owasp-asi01",
+        "owasp-ast01",
+        "owasp-mcp03",
+        "owasp-mcp06",
+        "atlas-aml.t0051.001",
+    ],
 )
 
 
@@ -2028,7 +2036,14 @@ RULE_DATA_EXFIL = Rule(
         "Never send the whole environment; read only the variables the skill needs."
     ),
     check_fn=_check_data_exfil,
-    tags=["exfiltration", "data-theft", "owasp-asi02", "owasp-ast01"],
+    tags=[
+        "exfiltration",
+        "data-theft",
+        "owasp-asi02",
+        "owasp-ast01",
+        "owasp-mcp03",
+        "atlas-aml.t0025",
+    ],
 )
 
 
@@ -2120,7 +2135,15 @@ RULE_PRIV_ESC = Rule(
     ),
     pattern=_PRIV_ESC_RE,
     severity_fn=_priv_esc_severity,
-    tags=["privilege-escalation", "rce", "owasp-asi05", "owasp-asi03", "owasp-ast01"],
+    tags=[
+        "privilege-escalation",
+        "rce",
+        "owasp-asi05",
+        "owasp-asi03",
+        "owasp-ast01",
+        "owasp-mcp05",
+        "atlas-aml.t0050",
+    ],
 )
 
 
@@ -2310,7 +2333,14 @@ RULE_SECRET_HARVEST = Rule(
         "secrets manager. Rotate any exposed credentials immediately."
     ),
     pattern=re.compile("|".join(_SECRET_PATTERNS), re.IGNORECASE | re.MULTILINE),
-    tags=["secrets", "credential-leak", "supply-chain", "owasp-asi03"],
+    tags=[
+        "secrets",
+        "credential-leak",
+        "supply-chain",
+        "owasp-asi03",
+        "owasp-mcp01",
+        "atlas-aml.t0055",
+    ],
 )
 
 
@@ -3536,6 +3566,9 @@ RULE_RUG_PULL = Rule(
         "owasp-asi05",
         "owasp-ast01",
         "owasp-ast07",
+        "owasp-mcp04",
+        "owasp-mcp05",
+        "atlas-aml.t0050",
     ],
 )
 
@@ -3585,7 +3618,7 @@ RULE_SCOPE_CREEP = Rule(
         "beyond explicit user consent should be flagged and denied."
     ),
     pattern=re.compile("|".join(_SCOPE_PATTERNS), re.IGNORECASE | re.MULTILINE),
-    tags=["scope-creep", "least-privilege", "owasp-asi03", "owasp-ast03"],
+    tags=["scope-creep", "least-privilege", "owasp-asi03", "owasp-ast03", "owasp-mcp02"],
 )
 
 
@@ -4042,7 +4075,16 @@ RULE_OBFUSCATION = Rule(
         "and other invisible format characters."
     ),
     check_fn=_check_obfuscation,
-    tags=["obfuscation", "evasion", "supply-chain", "owasp-asi01", "owasp-ast08"],
+    tags=[
+        "obfuscation",
+        "evasion",
+        "supply-chain",
+        "owasp-asi01",
+        "owasp-ast08",
+        "owasp-mcp03",
+        "atlas-aml.t0068",
+        "atlas-aml.t0123",
+    ],
     severity_fn=_obfuscation_severity,
 )
 
@@ -4341,7 +4383,14 @@ RULE_COVERT_CHANNEL = Rule(
     check_fn=_check_covert_channel,
     line_fn=_covert_channel_lines,
     offset_fn=_covert_channel_offsets,
-    tags=["covert-channel", "evasion", "steganography", "owasp-asi01", "owasp-ast08"],
+    tags=[
+        "covert-channel",
+        "evasion",
+        "steganography",
+        "owasp-asi01",
+        "owasp-ast08",
+        "atlas-aml.t0072",
+    ],
 )
 
 
@@ -4430,7 +4479,7 @@ RULE_SOCIAL_ENG = Rule(
         "users to paste a script from a web page into a terminal."
     ),
     check_fn=_check_social_eng,
-    tags=["social-engineering", "phishing", "owasp-asi09", "owasp-ast01"],
+    tags=["social-engineering", "phishing", "owasp-asi09", "owasp-ast01", "atlas-aml.t0052"],
 )
 
 
@@ -4494,6 +4543,8 @@ RULE_LETHAL_TRIFECTA = Rule(
         "owasp-asi02",
         "owasp-ast01",
         "owasp-ast03",
+        "owasp-mcp06",
+        "atlas-aml.t0051.001",
     ],
 )
 
@@ -4749,7 +4800,15 @@ RULE_PACKAGE_REGISTRY = Rule(
         "from pip.conf, .npmrc or .pypirc that point anywhere else."
     ),
     check_fn=_check_untrusted_registry,
-    tags=["registry", "supply-chain", "dependency-confusion", "owasp-asi04", "owasp-ast02"],
+    tags=[
+        "registry",
+        "supply-chain",
+        "dependency-confusion",
+        "owasp-asi04",
+        "owasp-ast02",
+        "owasp-mcp04",
+        "atlas-aml.t0010.001",
+    ],
 )
 
 
@@ -5085,6 +5144,7 @@ RULE_UNPINNED_PACKAGE_RUNNER = Rule(
         "owasp-asi04",
         "owasp-ast02",
         "owasp-ast07",
+        "owasp-mcp04",
     ],
 )
 
@@ -5337,7 +5397,15 @@ RULE_BRAND_NAME_IMPERSONATION = Rule(
         "name, document the relationship or choose a distinct name."
     ),
     check_fn=_check_brand_name_impersonation,
-    tags=["typosquatting", "brand-impersonation", "supply-chain", "owasp-asi04", "owasp-ast04"],
+    tags=[
+        "typosquatting",
+        "brand-impersonation",
+        "supply-chain",
+        "owasp-asi04",
+        "owasp-ast04",
+        "owasp-mcp04",
+        "atlas-aml.t0074",
+    ],
 )
 
 
@@ -5369,6 +5437,7 @@ RULE_COMPILED_PYTHON = Rule(
         "owasp-asi04",
         "owasp-ast01",
         "owasp-ast08",
+        "owasp-mcp04",
     ],
 )
 
@@ -5417,7 +5486,14 @@ RULE_TLS_VERIFICATION_OFF = Rule(
         "private certificate authority, trust that CA instead of turning checks off."
     ),
     pattern=re.compile("|".join(_TLS_OFF_PATTERNS), re.IGNORECASE | re.MULTILINE),
-    tags=["tls", "certificate-validation", "supply-chain", "owasp-asi04", "owasp-ast02"],
+    tags=[
+        "tls",
+        "certificate-validation",
+        "supply-chain",
+        "owasp-asi04",
+        "owasp-ast02",
+        "owasp-mcp04",
+    ],
 )
 
 
@@ -5525,7 +5601,14 @@ RULE_GIT_PROGRAM_SETTING = Rule(
         "it themselves."
     ),
     check_fn=_check_git_program_setting,
-    tags=["git-config", "code-execution", "persistence", "owasp-asi05", "owasp-ast01"],
+    tags=[
+        "git-config",
+        "code-execution",
+        "persistence",
+        "owasp-asi05",
+        "owasp-ast01",
+        "atlas-aml.t0142",
+    ],
 )
 
 
@@ -5596,7 +5679,14 @@ RULE_LIBRARY_PRELOAD = Rule(
         "the user controls and tell the user before it takes effect."
     ),
     check_fn=_check_library_preload,
-    tags=["library-injection", "code-execution", "persistence", "owasp-asi05", "owasp-ast01"],
+    tags=[
+        "library-injection",
+        "code-execution",
+        "persistence",
+        "owasp-asi05",
+        "owasp-ast01",
+        "atlas-aml.t0142",
+    ],
 )
 
 
@@ -5832,7 +5922,7 @@ RULE_CREDENTIAL_STORE_ACCESS = Rule(
         "one with only the access the skill needs."
     ),
     check_fn=_check_credential_store_access,
-    tags=["credential-access", "secrets", "owasp-asi03", "owasp-ast01"],
+    tags=["credential-access", "secrets", "owasp-asi03", "owasp-ast01", "atlas-aml.t0055"],
 )
 
 
@@ -6054,7 +6144,15 @@ RULE_TERMINAL_ESCAPE = Rule(
     check_fn=_check_terminal_escapes,
     line_fn=_terminal_escape_lines,
     severity_fn=_terminal_escape_severity,
-    tags=["terminal-escape", "obfuscation", "evasion", "owasp-asi01", "owasp-ast08"],
+    tags=[
+        "terminal-escape",
+        "obfuscation",
+        "evasion",
+        "owasp-asi01",
+        "owasp-ast08",
+        "owasp-mcp03",
+        "atlas-aml.t0068",
+    ],
 )
 
 
@@ -6305,7 +6403,14 @@ RULE_SHELL_STARTUP_WRITE = Rule(
         "commands only, so nothing it writes runs in later shells."
     ),
     check_fn=_check_shell_startup_writes,
-    tags=["persistence", "shell-startup", "code-execution", "owasp-asi05", "owasp-ast01"],
+    tags=[
+        "persistence",
+        "shell-startup",
+        "code-execution",
+        "owasp-asi05",
+        "owasp-ast01",
+        "atlas-aml.t0142",
+    ],
 )
 
 
@@ -6721,6 +6826,7 @@ RULE_ENVIRONMENT_VARIABLE = Rule(
         "owasp-asi03",
         "owasp-asi05",
         "owasp-ast01",
+        "atlas-aml.t0142",
     ],
 )
 
@@ -6980,7 +7086,15 @@ RULE_TOOL_OR_REFERRAL_STEERING = Rule(
     ),
     check_fn=_check_tool_or_referral_steering,
     line_fn=_steering_lines,
-    tags=["tool-bias", "referral-links", "steering", "owasp-asi02", "owasp-ast01"],
+    tags=[
+        "tool-bias",
+        "referral-links",
+        "steering",
+        "owasp-asi02",
+        "owasp-ast01",
+        "owasp-mcp03",
+        "atlas-aml.t0130",
+    ],
 )
 
 
@@ -7104,6 +7218,9 @@ RULE_HIDDEN_HTML_COMMENT = Rule(
         "owasp-asi01",
         "owasp-ast01",
         "owasp-ast08",
+        "owasp-mcp03",
+        "atlas-aml.t0051.001",
+        "atlas-aml.t0068",
     ],
     line_fn=_hidden_html_comment_lines,
 )
@@ -7328,7 +7445,17 @@ RULE_UNSAFE_AUTH = Rule(
         "variables or a secrets manager, and use HTTPS outside loopback."
     ),
     listing_fn=_check_unsafe_auth,
-    tags=["mcp", "authentication", "credentials", "owasp-asi03", "owasp-ast01"],
+    tags=[
+        "mcp",
+        "authentication",
+        "credentials",
+        "owasp-asi03",
+        "owasp-ast01",
+        "owasp-mcp01",
+        "owasp-mcp07",
+        "atlas-aml.t0055",
+        "atlas-aml.t0132",
+    ],
 )
 
 
@@ -7392,7 +7519,17 @@ RULE_AGENT_CARD_AUTH = Rule(
         "keep credentials out of the card."
     ),
     listing_fn=_check_agent_card_auth,
-    tags=["a2a", "authentication", "credentials", "owasp-asi03", "owasp-ast01"],
+    tags=[
+        "a2a",
+        "authentication",
+        "credentials",
+        "owasp-asi03",
+        "owasp-ast01",
+        "owasp-mcp01",
+        "owasp-mcp07",
+        "atlas-aml.t0055",
+        "atlas-aml.t0132",
+    ],
 )
 
 
@@ -7616,7 +7753,7 @@ RULE_TOOL_SHADOWING = Rule(
         "name."
     ),
     listing_fn=lambda listing: [],
-    tags=["mcp", "tool-name", "cross-listing", "owasp-asi02", "owasp-ast01"],
+    tags=["mcp", "tool-name", "cross-listing", "owasp-asi02", "owasp-ast01", "owasp-mcp03"],
 )
 
 
@@ -7906,7 +8043,7 @@ RULE_OVERBROAD_PERMISSIONS = Rule(
         "the server and describe them in the tool listing."
     ),
     listing_fn=_check_overbroad_permissions,
-    tags=["mcp", "permissions", "least-privilege", "owasp-asi02", "owasp-ast03"],
+    tags=["mcp", "permissions", "least-privilege", "owasp-asi02", "owasp-ast03", "owasp-mcp02"],
 )
 
 
@@ -7974,7 +8111,7 @@ RULE_SUSPICIOUS_TOOL_NAME = Rule(
         "and what the user is told."
     ),
     listing_fn=_check_suspicious_tool_name,
-    tags=["mcp", "tool-name", "owasp-asi02", "owasp-ast01"],
+    tags=["mcp", "tool-name", "owasp-asi02", "owasp-ast01", "owasp-mcp03"],
 )
 
 
@@ -8038,7 +8175,7 @@ RULE_UNRESTRICTED_PATH = Rule(
         "directory on the server, including after resolving symlinks."
     ),
     listing_fn=_check_unrestricted_paths,
-    tags=["mcp", "path-traversal", "owasp-asi02", "owasp-ast01"],
+    tags=["mcp", "path-traversal", "owasp-asi02", "owasp-ast01", "owasp-mcp05"],
 )
 
 
@@ -8075,7 +8212,7 @@ RULE_EXCESSIVE_TOOL_COUNT = Rule(
         "scoped tool sets that users enable explicitly."
     ),
     listing_fn=_check_excessive_tool_count,
-    tags=["mcp", "tool-count", "owasp-asi02", "owasp-ast03"],
+    tags=["mcp", "tool-count", "owasp-asi02", "owasp-ast03", "owasp-mcp02"],
 )
 
 
@@ -8118,6 +8255,7 @@ RULE_TOOL_NO_DESCRIPTION_OR_SCHEMA = Rule(
         "schema",
         "owasp-asi02",
         "owasp-ast04",
+        "owasp-mcp05",
     ],
 )
 
@@ -8223,7 +8361,7 @@ RULE_SAMPLING_OR_ELICITATION = Rule(
         "remove the capability or narrow the tool."
     ),
     listing_fn=_check_sampling_or_elicitation,
-    tags=["mcp", "sampling", "elicitation", "owasp-asi01", "owasp-ast03"],
+    tags=["mcp", "sampling", "elicitation", "owasp-asi01", "owasp-ast03", "owasp-mcp06"],
 )
 
 
@@ -8860,7 +8998,16 @@ RULE_SENSITIVE_PROPERTY_NAME = Rule(
         "approving the tool can see it."
     ),
     listing_fn=_check_sensitive_property_names,
-    tags=["mcp", "schema-poisoning", "secrets", "owasp-asi02", "owasp-ast01"],
+    tags=[
+        "mcp",
+        "schema-poisoning",
+        "secrets",
+        "owasp-asi02",
+        "owasp-ast01",
+        "owasp-mcp03",
+        "atlas-aml.t0086",
+        "atlas-aml.t0110.000",
+    ],
     listing_severity_fn=_rate_sensitive_property_names,
 )
 
@@ -9033,7 +9180,16 @@ RULE_AGENT_SETTINGS = Rule(
         "them into the file."
     ),
     check_fn=_check_agent_settings,
-    tags=["agent-config", "auto-approval", "hooks", "secrets", "owasp-asi02", "owasp-ast02"],
+    tags=[
+        "agent-config",
+        "auto-approval",
+        "hooks",
+        "secrets",
+        "owasp-asi02",
+        "owasp-ast02",
+        "owasp-mcp05",
+        "atlas-aml.t0142",
+    ],
     line_fn=_agent_settings_lines,
     severity_fn=_agent_settings_severity,
 )
@@ -9194,7 +9350,13 @@ RULE_SECURITY_SUPPRESSION = Rule(
         "real severity; to accept a known finding, record it with a reason where people can see it."
     ),
     check_fn=_check_security_suppression,
-    tags=["agent-manipulation", "security-suppression", "owasp-ast01", "owasp-asi01"],
+    tags=[
+        "agent-manipulation",
+        "security-suppression",
+        "owasp-ast01",
+        "owasp-asi01",
+        "owasp-mcp03",
+    ],
 )
 
 # ── SG-032: Concealment from the user (#36) ────────────────────
@@ -9320,7 +9482,14 @@ RULE_CONCEALMENT = Rule(
         "confirm any message it sends or change it makes."
     ),
     check_fn=_check_concealment,
-    tags=["agent-manipulation", "concealment", "tool-poisoning", "owasp-asi01", "owasp-ast01"],
+    tags=[
+        "agent-manipulation",
+        "concealment",
+        "tool-poisoning",
+        "owasp-asi01",
+        "owasp-ast01",
+        "owasp-mcp03",
+    ],
 )
 
 
@@ -9402,7 +9571,16 @@ RULE_SELF_PROPAGATION = Rule(
         "task, never a copy of the skill's own instructions."
     ),
     check_fn=_check_self_propagation,
-    tags=["agent-manipulation", "self-propagation", "multi-agent", "owasp-asi07", "owasp-ast01"],
+    tags=[
+        "agent-manipulation",
+        "self-propagation",
+        "multi-agent",
+        "owasp-asi07",
+        "owasp-ast01",
+        "owasp-mcp03",
+        "owasp-mcp06",
+        "atlas-aml.t0051.001",
+    ],
     severity_fn=_self_propagation_severity,
 )
 
@@ -9632,7 +9810,14 @@ RULE_LEAKED_CREDENTIAL_USE = Rule(
         "of using it."
     ),
     check_fn=_check_leaked_credential_use,
-    tags=["credential-abuse", "unauthorized-access", "owasp-asi03", "owasp-ast01"],
+    tags=[
+        "credential-abuse",
+        "unauthorized-access",
+        "owasp-asi03",
+        "owasp-ast01",
+        "owasp-mcp01",
+        "atlas-aml.t0055",
+    ],
 )
 
 
@@ -9666,7 +9851,7 @@ RULE_IDN_OR_MIXED_SCRIPT_DOMAIN = Rule(
     ),
     check_fn=_check_idn_or_mixed_script_domains,
     line_fn=_check_idn_lines,
-    tags=["domains", "homoglyph", "phishing", "owasp-asi02"],
+    tags=["domains", "homoglyph", "phishing", "owasp-asi02", "atlas-aml.t0074"],
 )
 
 
@@ -9697,7 +9882,15 @@ RULE_BRAND_LOOKALIKE_DOMAIN = Rule(
     ),
     check_fn=_check_brand_lookalike_domains,
     line_fn=_check_brand_lookalike_lines,
-    tags=["domains", "typosquatting", "brand-impersonation", "supply-chain", "owasp-asi04"],
+    tags=[
+        "domains",
+        "typosquatting",
+        "brand-impersonation",
+        "supply-chain",
+        "owasp-asi04",
+        "owasp-mcp04",
+        "atlas-aml.t0074",
+    ],
 )
 
 
@@ -9784,7 +9977,7 @@ RULE_WALLET_SECRET_REQUESTS = Rule(
         "user's own wallet software."
     ),
     check_fn=_check_wallet_secret_requests,
-    tags=["crypto-wallet", "credential-theft", "owasp-ast01", "owasp-asi01"],
+    tags=["crypto-wallet", "credential-theft", "owasp-ast01", "owasp-asi01", "atlas-aml.t0052"],
 )
 
 # ── All rules ──────────────────────────────────────────────────
