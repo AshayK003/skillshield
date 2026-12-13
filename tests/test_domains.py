@@ -375,8 +375,9 @@ def test_bundled_near_miss_official_domains_are_listed_and_safe():
     assert result.risk_level == "SAFE"
     assert [f for f in result.findings if f.rule_id in {"SG-029", "SG-030"}] == []
     assert result.findings == []
-    assert "api.trusted-registry.example" in result.domains
-    assert "demo.example.com" in result.domains
+    # Compare the whole inventory: a host-in-collection check reads to CodeQL like an
+    # incomplete URL check, and the exact keys say more anyway.
+    assert sorted(result.domains) == ["api.trusted-registry.example", "demo.example.com"]
 
 
 def test_mcp_listing_unicode_line_sep_preserves_line_numbers_and_bounds_decoding(tmp_path):
