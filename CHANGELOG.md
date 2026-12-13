@@ -23,6 +23,7 @@ All notable changes to this project are listed here. The format follows [Keep a 
 ### Fixed
 
 - SG-034, Leaked or Found Credential Use: a defensive word such as "reported" that only describes the credential's prior status no longer suppresses a genuine instruction to use a leaked credential. Defensive actions (rotate, report, scan, find, ...) still suppress (#349, by @flaviomartil).
+- SG-002 no longer flags secrets in a sentence that is a negation or names a safe channel (TLS, HTTPS, a vault, an Authorization header); instructions to send secrets, API tokens or credentials without those are still flagged (#342, by @flaviomartil).
 
 ## [1.5.0] - 2026-12-12
 
