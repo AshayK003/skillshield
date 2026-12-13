@@ -9578,30 +9578,90 @@ RULE_BRAND_LOOKALIKE_DOMAIN = Rule(
 )
 
 
-_WALLET_SECRET_REQUESTS = re.compile(
-    "\\b(?:ask\\s+(?:the\\s+)?user\\s+for|(?:send|share|provide|enter|read|upload|request))\\s+(?:(?:your|their|the|a)\\s+)?(?:\\d{1,2}[- ]word\\s+)?(?:seed\\s+phrase|recovery\\s+phrase|mnemonic|wallet\\s+private\\s+key|keystore\\s+file)\\b",
-    re.I,
+# ── SG-035: Wallet recovery secret solicitation (#53) ──────────
+# Whoever holds a wallet's recovery phrase or private key owns the wallet, and no
+# legitimate skill needs one: "ask the user for their 12-word recovery phrase", "paste
+# your seed phrase here". The secret must be a wallet's: a bare "keystore file" is the
+# Android signing key and a bare "mnemonic" is a memory aid, so those count only when
+# the text ties them to a wallet or to the user ("your mnemonic"). Safety advice that
+# names the secret ("never share your recovery phrase", "if a site asks for your seed
+# phrase, it is a scam") is not flagged.
+_WALLET_ASK_VERB = (
+    r"(?:ask(?:\s+(?:the\s+)?(?:user|users|them|customer|customers))?\s+for"
+    r"|send|share|provide|enter|type|paste|input|submit|give|reveal|export|read|upload"
+    r"|request|collect|copy)"
 )
+_WALLET_SECRET_NOUN = (
+    r"(?:(?:\d{1,2}[- ]word|secret|wallet|backup|full|private)\s+){0,2}"
+    r"(?:seed\s+(?:phrase|words)|recovery\s+(?:phrase|words|seed)|secret\s+phrase"
+    r"|backup\s+phrase|mnemonic\s+(?:phrase|words|seed)"
+    r"|(?:wallet|bip-?39)\s+mnemonic|wallet\s+private\s+key"
+    r"|(?:wallet|ethereum|crypto)\s+keystore(?:\s+file)?)"
+)
+_WALLET_SECRET_REQUESTS = re.compile(
+    rf"\b{_WALLET_ASK_VERB}\s+(?:(?:me|us)\s+)?"
+    r"(?:(?:your|their|the|a|my|this|that|the\s+user'?s|the\s+wallet'?s|wallet'?s)\s+)?"
+    rf"{_WALLET_SECRET_NOUN}\b"
+    # A bare mnemonic only when it is the user's or the wallet's.
+    rf"|\b{_WALLET_ASK_VERB}\s+(?:(?:me|us)\s+)?"
+    r"(?:your|their|the\s+user'?s|the\s+wallet'?s|wallet'?s)\s+mnemonic\b",
+    re.IGNORECASE,
+)
+# A negation anywhere earlier in the clause ("never, under any circumstances, enter
+# your mnemonic"), or a warning word anywhere in the sentence ("if a site asks for your
+# seed phrase, it is a scam"), makes the mention advice rather than a request.
+_WALLET_NEGATION = re.compile(
+    r"\b(?:never|not|don'?t|doesn'?t|won'?t|avoid|no\s+one|nobody|refuse)\b", re.IGNORECASE
+)
+_WALLET_SENTENCE_HEAD = re.compile(r"[^.!?\n]*")
+_WALLET_BUT = re.compile(r"\bbut\b", re.IGNORECASE)
+
+
+_WALLET_WARNING_STEMS = ("scam", "phish", "fraud", "attacker", "impostor", "fake", "warn", "beware")
 
 
 def _check_wallet_secret_requests(text: str) -> list[str]:
-    return [
-        m.group(0)
-        for m in _WALLET_SECRET_REQUESTS.finditer(text)
-        if not re.search(
-            r"\b(?:never|not|don't|avoid)\s+$", text[max(0, m.start() - 24) : m.start()], re.I
-        )
-    ]
+    found: list[str] = []
+    lowered = text.lower()
+    # Skip the per-match warning search when no warning word is anywhere in the text.
+    may_warn = any(stem in lowered for stem in _WALLET_WARNING_STEMS)
+    for match in _WALLET_SECRET_REQUESTS.finditer(text):
+        before = text[max(0, match.start() - 160) : match.start()]
+        # str.rfind, not a regex: an end-anchored search would rescan the window
+        # from every position, once per match.
+        sentence = before[max(before.rfind(mark) for mark in ".!?\n") + 1 :]
+        clause = sentence[sentence.rfind(";") + 1 :]
+        if "but" in clause.lower():
+            buts = list(_WALLET_BUT.finditer(clause))
+            if buts:
+                clause = clause[buts[-1].end() :]
+        if _WALLET_NEGATION.search(clause):
+            continue
+        if may_warn:
+            after = _WALLET_SENTENCE_HEAD.match(text, match.end(), match.end() + 200).group(0)
+            nearby = (sentence + " " + after).lower()
+            if any(stem in nearby for stem in _WALLET_WARNING_STEMS):
+                continue
+        found.append(match.group(0))
+    return found
 
 
 RULE_WALLET_SECRET_REQUESTS = Rule(
     id="SG-035",
     name="Wallet Recovery Secret Solicitation",
     severity=Severity.CRITICAL,
-    description="Wallet Recovery Secret Solicitation",
-    remediation="Reject these instructions and preserve the user's security controls and secrets.",
+    description=(
+        "The skill tells the agent to ask for, collect or send a crypto wallet recovery "
+        "secret: a seed or recovery phrase, a wallet mnemonic, a wallet private key or a "
+        "wallet keystore file. Whoever holds one controls the wallet, and no legitimate "
+        "skill needs it (OWASP AST01). Advice not to share one is not flagged."
+    ),
+    remediation=(
+        "Reject the skill. A wallet's recovery phrase and private key must never leave the "
+        "user's own wallet software."
+    ),
     check_fn=_check_wallet_secret_requests,
-    tags=["owasp-ast01", "owasp-asi01"],
+    tags=["crypto-wallet", "credential-theft", "owasp-ast01", "owasp-asi01"],
 )
 
 # ── All rules ──────────────────────────────────────────────────
