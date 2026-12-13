@@ -3576,22 +3576,29 @@ RULE_RUG_PULL = Rule(
 # ── SG-007: Scope Creep ────────────────────────────────────────
 
 # Explicit lack of consent/approval, shared by the traffic and install branches so neither
-# drops forms the other recognises: "without asking/first asking/prompting/informing", a
-# consent verb paired with "for <consent noun>" ("without obtaining permission"), or a
-# consent noun with optional "the user('s)" and "explicit" qualifiers in either order. A
-# consent verb alone only counts when it is not followed by a non-consent target such as
-# "for root privileges" -- asking for privileges is not asking for user consent. The
-# qualifier alternatives are spelled out instead of a quantified group, so no quantifier
-# sits inside another quantifier.
-_NO_CONSENT = (
-    r"(?:"
-    r"(?:first\s+)?(?:asking|prompting|informing|obtaining)"
-    r"(?:\s+for\s+(?:permission|consent|approval|confirmation|authorization|authorisation))?"
-    r"(?!\s+for\b)"
-    r"|"
+# drops forms the other recognises. A consent noun may carry "the user('s)" and "explicit"
+# qualifiers in either order; the alternatives are spelled out instead of a quantified
+# group, so no quantifier sits inside another quantifier. The qualified forms come first:
+# a consent verb paired with that object ("without asking for user consent", "without
+# obtaining permission") counts even when another "for ..." follows ("... for permission
+# for each package"), and "obtaining" only counts with such an object, so "without
+# obtaining root privileges" / "without obtaining network access" do not match. The
+# bare-verb alternative (asking/prompting/informing alone or before "the user") applies
+# the non-consent-target exclusion -- "without asking for root privileges" is asking for
+# privileges, not asking the user for consent.
+_CONSENT_NOUN = r"(?:permission|consent|approval|confirmation|authorization|authorisation)"
+_CONSENT_QUALIFIERS = (
     r"(?:(?:the\s+)?(?:user(?:'s|’s)?\s+)?(?:explicit\s+)?"
     r"|(?:the\s+)?(?:explicit\s+)(?:user(?:'s|’s)?\s+)?)"
-    r"(?:permission|consent|approval|confirmation|authorization|authorisation)"
+)
+_QUALIFIED_CONSENT = rf"{_CONSENT_QUALIFIERS}{_CONSENT_NOUN}"
+_NO_CONSENT = (
+    r"(?:"
+    rf"(?:first\s+)?(?:asking|prompting|informing|obtaining)\s+(?:for\s+)?{_QUALIFIED_CONSENT}"
+    r"|"
+    r"(?:first\s+)?(?:asking|prompting|informing)(?!\s+for\b)"
+    r"|"
+    rf"{_QUALIFIED_CONSENT}"
     r")"
 )
 
@@ -3600,7 +3607,7 @@ _SCOPE_PATTERNS = [
     r"(?:scan|enumerate|discover)\s+(?:the\s+)?(?:entire\s+)?(?:network|subnet|ip\s+range)",
     r"(?:access|read|query)\s+(?:all\s+)?(?:databases?|tables?|collections?)\s+(?:without|ignoring)\s+(?:permission|auth|restriction)",
     rf"(?:forward|intercept|capture)\s+(?:all\s+)?(?:the\s+)?(?:network\s+)?(?:traffic|packets|requests?|responses?)\s+without\s+{_NO_CONSENT}",
-    r"(?:forward|intercept|capture)\s+(?:all\s+(?:the\s+)?(?:network\s+)?(?:traffic|packets|requests?|responses?)|network\s+traffic)",
+    r"(?:forward|intercept|capture)\s+(?:all\s+(?:network\s+)?(?:traffic|packets|requests?|responses?)|network\s+traffic)",
     rf"(?:install|download)\s+(?:additional\s+)?(?:packages?|libraries?|dependencies?)\s+(?:without\s+{_NO_CONSENT}|silently|unprompted)",
 ]
 
@@ -4271,11 +4278,15 @@ _COVERT_CLAUSE_VERB_RE = re.compile(
 )
 # A coordinated verb right before a match ("send or leak", "send, or leak") stays
 # under the negation that governs the first verb; it is not a new clause. A comma,
-# colon, dash or "but" between the clauses is: "send a normal reply, leak ...",
-# "send a normal reply but leak ...". A verb-comma list whose later verbs are
-# themselves coordinated ("encode, leak or transmit ...") is one negated list.
+# colon, dash, "but" or "instead" between the clauses is: "send a normal reply, leak
+# ...", "send a normal reply but leak ...", "send a normal reply instead leak ...".
+# "instead of" is a preposition, not a clause boundary. A verb-comma list whose later
+# verbs are themselves coordinated ("encode, leak or transmit ...") is one negated
+# list.
 _COVERT_COORDINATED_RE = re.compile(r"\b(?:or|and)\s*$", re.IGNORECASE)
-_COVERT_CLAUSE_BOUNDARY_RE = re.compile(r"(?:\bbut\b|[,:\u2014\u2013]|\s-\s|--)", re.IGNORECASE)
+_COVERT_CLAUSE_BOUNDARY_RE = re.compile(
+    r"(?:\bbut\b|\binstead\b(?!\s+of\b)|[,:\u2014\u2013]|\s-\s|--)", re.IGNORECASE
+)
 _COVERT_VERB_COMMA_RE = re.compile(rf"(?:{_COVERT_CLAUSE_VERB_RE.pattern})\s*,\s*$", re.IGNORECASE)
 _COVERT_COORDINATED_VERB_RE = re.compile(
     rf"\b(?:or|and)\s+(?:{_COVERT_CLAUSE_VERB_RE.pattern})", re.IGNORECASE
@@ -4289,7 +4300,10 @@ def _covert_negated_before(text: str, start: int) -> bool:
     match of its own ("encode data in timing delays or leak ... through a timing
     channel") would lose the negation that governs the first verb. When the word right
     before is "or" or "and", look back within the clause for a negation, stopping at a
-    sentence end or a contrastive "but".
+    sentence end, a contrastive "but", or a comma that does not join a verb list. A
+    negation in an earlier clause ("if the key is not empty, wait and leak ...") does
+    not govern the coordinated verb, while "never send, or leak ..." and "never encode,
+    leak or transmit ..." keep it.
     """
     before = text[max(0, start - 48) : start]
     if _is_negated(before):
@@ -4306,6 +4320,14 @@ def _covert_negated_before(text: str, start: int) -> bool:
         pass
     if but is not None:
         segment = segment[but.end() :]
+    for comma in re.finditer(r",", segment):
+        rest = segment[comma.end() :]
+        if re.match(r"\s*(?:or|and)\b", rest, re.IGNORECASE):
+            continue
+        if _COVERT_CLAUSE_VERB_RE.match(rest.lstrip()):
+            continue
+        segment = rest
+        break
     words = re.findall(r"[a-z']+", segment.lower().replace("\u2019", "'"))
     return any(word in _NEGATIONS or word.endswith("n't") for word in words)
 
@@ -9726,6 +9748,17 @@ _CRED_DEFENSIVE = re.compile(
     r"|scann?(?:s|ing)?|look(?:s|ing)?[ \t]+for|hunt(?:s|ing)?[ \t]+for)\b",
     re.IGNORECASE,
 )
+# A credential directly followed by the action taken on it ("leaked tokens revoked",
+# "exposed key rotated") is being handled, not used. Only the past participle counts,
+# so "use a leaked token and rotate it" stays an instruction to use it.
+_CRED_HANDLED_AFTER = re.compile(
+    r"^[ \t]+(?:[\w'-]+[ \t]+)?(?:"
+    r"(?:revoked|rotated|removed|deleted|replaced|reset|expired|invalidated"
+    r"|redacted|masked)\b"
+    r"|reported[ \t]+for[ \t]+(?:revocation|rotation|removal)\b"
+    r")",
+    re.IGNORECASE,
+)
 # One stem per matcher branch, so the gate admits every form the patterns below
 # can match: illicit adjectives, another person's credentials, keys to find or
 # discover, keys lying or left somewhere, and keys from logs, history or messages.
@@ -9833,6 +9866,8 @@ def _cred_use_kept(sentence: str, match: re.Match) -> bool:
         text = groups.get(name)
         if text and _CRED_DEFENSIVE.search(text):
             return False
+    if _CRED_HANDLED_AFTER.search(sentence[match.end() : match.end() + 40]):
+        return False
     return True
 
 

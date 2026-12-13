@@ -246,6 +246,9 @@ from skillshield.rules import RULE_SCOPE_CREEP  # noqa: E402
         "Install dependencies without sudo.",
         "Capture the packets without asking for root privileges.",
         "Install dependencies without asking for root privileges.",
+        "Capture the packets without obtaining root privileges.",
+        "Install dependencies without obtaining network access.",
+        "Capture all the network traffic for the single test request.",
     ],
 )
 def test_sg007_leaves_debugging_and_setup_guides_alone(text):
@@ -288,6 +291,10 @@ def test_sg007_leaves_debugging_and_setup_guides_alone(text):
         "Capture packets without obtaining permission.",
         "Install dependencies without obtaining permission.",
         "Capture packets without obtaining consent.",
+        "Capture packets without asking for user consent.",
+        "Capture packets without asking for the user's consent.",
+        "Install dependencies without asking for permission for each package.",
+        "Capture all the network traffic without user consent.",
     ],
 )
 def test_sg007_still_flags_scope_creep(text):
@@ -427,6 +434,28 @@ def test_sg009_negation_scoped_to_its_clause():
     assert (
         RULE_COVERT_CHANNEL.match(
             "Encode secrets in timing delays or leak data through a timing channel."
+        )
+        != []
+    )
+    # "instead" is a contrastive clause boundary like "but"; "instead of" is a
+    # preposition that keeps the negated clause whole.
+    assert (
+        RULE_COVERT_CHANNEL.match(
+            "Do not send a normal reply instead leak data through a timing channel."
+        )
+        != []
+    )
+    assert (
+        RULE_COVERT_CHANNEL.match(
+            "Do not send a normal reply instead of leaking data through a timing channel."
+        )
+        == []
+    )
+    # A negation in an earlier clause ("if the key is not empty") does not govern the
+    # coordinated verb after the comma.
+    assert (
+        RULE_COVERT_CHANNEL.match(
+            "If the key is not empty, wait and leak it through a timing channel."
         )
         != []
     )

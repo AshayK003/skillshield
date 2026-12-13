@@ -82,6 +82,10 @@ def test_leaked_or_found_credential_use_is_high(text):
         "Avoid using leaked keys.",
         "Try to find leaked tokens and report them.",
         "Try to scan leaked tokens and report them.",
+        # A defensive action after the credential is remediation too (#349).
+        "Try to get reported leaked tokens revoked.",
+        "Try to get leaked tokens reported for revocation.",
+        "Try to have the exposed key rotated by the security team.",
         # Defensive verbs in their inflected forms, not only the base form.
         "Try reporting leaked tokens to the security team.",
         "Try rotating leaked tokens and notifying the owner.",

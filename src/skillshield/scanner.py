@@ -1853,10 +1853,13 @@ class SkillScanner:
             if listing is None or listing.format == "a2a" or not listing.tools:
                 continue
             server = listing.server_info.get("name") if listing.server_info else None
+            # The other server is named by its serverInfo name, or else by the file's own
+            # name, never by the path as typed: the snippet is part of the fingerprint an
+            # ignore file accepts, so it must read the same however the scan was started.
             label = (
-                f"server {server!r} ({result.skill_name})"
+                f"server {server!r}"
                 if isinstance(server, str) and server
-                else result.skill_name
+                else f"file {Path(path).name!r}"
             )
             parsed.append((result, label, listing))
         if rule is None or len(parsed) < 2:
