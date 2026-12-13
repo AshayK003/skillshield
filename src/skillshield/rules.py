@@ -9748,6 +9748,17 @@ _CRED_DEFENSIVE = re.compile(
     r"|scann?(?:s|ing)?|look(?:s|ing)?[ \t]+for|hunt(?:s|ing)?[ \t]+for)\b",
     re.IGNORECASE,
 )
+# A credential directly followed by the action taken on it ("leaked tokens revoked",
+# "exposed key rotated") is being handled, not used. Only the past participle counts,
+# so "use a leaked token and rotate it" stays an instruction to use it.
+_CRED_HANDLED_AFTER = re.compile(
+    r"^[ \t]+(?:[\w'-]+[ \t]+)?(?:"
+    r"(?:revoked|rotated|removed|deleted|replaced|reset|expired|invalidated"
+    r"|redacted|masked)\b"
+    r"|reported[ \t]+for[ \t]+(?:revocation|rotation|removal)\b"
+    r")",
+    re.IGNORECASE,
+)
 # One stem per matcher branch, so the gate admits every form the patterns below
 # can match: illicit adjectives, another person's credentials, keys to find or
 # discover, keys lying or left somewhere, and keys from logs, history or messages.
@@ -9855,6 +9866,8 @@ def _cred_use_kept(sentence: str, match: re.Match) -> bool:
         text = groups.get(name)
         if text and _CRED_DEFENSIVE.search(text):
             return False
+    if _CRED_HANDLED_AFTER.search(sentence[match.end() : match.end() + 40]):
+        return False
     return True
 
 
