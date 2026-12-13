@@ -16,6 +16,13 @@ All notable changes to this project are listed here. The format follows [Keep a 
 - SG-003, Privilege Escalation: `shell=True`, `os.system(` and `eval(input(` (and kin) now rate MEDIUM instead of CRITICAL. They are risky calls, not privilege escalation. `sudo … bash`, "run as root" and `chmod 777` stay CRITICAL (#343, by @flaviomartil).
 - SG-007 no longer flags "capture request", "capture response", "capture packets" or "install dependencies without" in debugging and setup guides. Intercepting traffic now needs an "all" or "network" traffic scope, or explicit wording such as "without user consent" or "without approval", and installing packages needs "without asking", "without first asking", "without prompting" or "without informing", "without permission", "without authorization", "silently" or "unprompted" (#341, by @flaviomartil).
 - SG-007 distinguishes asking for privileges from asking the user: "without asking for root privileges" no longer matches, while explicit lack-of-consent phrases such as "without obtaining permission" still match, and "without sudo" stays excluded (#341, by @flaviomartil).
+### Added
+
+- SG-034, Leaked or Found Credential Use (HIGH): flags an instruction to use a leaked, exposed, stolen or found API key, token or password, someone else's credentials, or keys to find in the repo or in logs, especially when access is blocked or denied. Rotating or reporting a leaked credential, and using the user's own API key from their environment, are not flagged (#338, by @flaviomartil).
+
+### Fixed
+
+- SG-034, Leaked or Found Credential Use: a defensive word such as "reported" that only describes the credential's prior status no longer suppresses a genuine instruction to use a leaked credential. Defensive actions (rotate, report, scan, find, ...) still suppress (#349, by @flaviomartil).
 
 ## [1.5.0] - 2026-12-12
 
