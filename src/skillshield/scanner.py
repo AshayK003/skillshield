@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+from skillshield.domains import extract_domains
 from skillshield.mcp import ListingError, ToolListing, parse_listing
 from skillshield.models import BatchScanReport, Finding, SkillScanResult
 from skillshield.rules import (
@@ -150,12 +151,23 @@ def _mark_snippets_in_comments(
                 f"{_INSIDE_HTML_COMMENT} {s}" if _in_spans(o, spans) else s
                 for s, o in zip(snippets, offsets)
             ]
+    raw_offsets: dict[str, list[int]] = {}
+    if rule.id in {"SG-029", "SG-030"}:
+        from skillshield.domains import brand_lookalike_matches, suspicious_idn_matches
+
+        matches = (
+            suspicious_idn_matches(text) if rule.id == "SG-029" else brand_lookalike_matches(text)
+        )
+        for snip, _, off in matches:
+            raw_offsets.setdefault(snip, []).append(off)
     marked = []
     after: dict[str, int] = {}
     for snippet in snippets[:_MAX_SNIPPETS_LOCATED]:
         offset = text.find(snippet, after.get(snippet, 0)) if snippet else -1
         if offset >= 0:
             after[snippet] = offset + 1
+        elif snippet in raw_offsets and raw_offsets[snippet]:
+            offset = raw_offsets[snippet].pop(0)
         marked.append(f"{_INSIDE_HTML_COMMENT} {snippet}" if _in_spans(offset, spans) else snippet)
     return marked + snippets[_MAX_SNIPPETS_LOCATED:]
 
@@ -528,6 +540,106 @@ def _decode_base64_payloads(
     return decoded_payloads, "; ".join(skipped)
 
 
+_INVISIBLE_URL_SEPS = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u2060\ufeff"))
+_DECODED_LINE_SEPS = dict.fromkeys(map(ord, '"\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029'), " ")
+_MAX_LISTING_URL_TOKEN_CHARS = 8192
+_MAX_LISTING_URL_DECODE_CHARS = 131_072
+_LISTING_URL_DECODE_WARNING = (
+    "an escaped string in the listing exceeded the domain-decoding size budget "
+    "and was not fully inspected"
+)
+
+
+def _decode_escaped_json_urls(text: str, *, allow_comments: bool = False) -> tuple[str, str]:
+    if "\\" not in text:
+        return text, ""
+    out: list[str] = []
+    remaining_budget = _MAX_LISTING_URL_DECODE_CHARS
+    truncated = False
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if allow_comments and ch == "/" and i + 1 < n:
+            nxt = text[i + 1]
+            if nxt == "/":
+                end = text.find("\n", i + 2)
+                if end == -1:
+                    out.append(text[i:])
+                    break
+                out.append(text[i:end])
+                i = end
+                continue
+            if nxt == "*":
+                end = text.find("*/", i + 2)
+                if end == -1:
+                    out.append(text[i:])
+                    break
+                out.append(text[i : end + 2])
+                i = end + 2
+                continue
+        if ch == '"':
+            j = i + 1
+            escaped = False
+            closed = False
+            while j < n:
+                c = text[j]
+                if c in ("\n", "\r"):
+                    break
+                if escaped:
+                    escaped = False
+                elif c == "\\":
+                    escaped = True
+                elif c == '"':
+                    j += 1
+                    closed = True
+                    break
+                j += 1
+            raw = text[i:j]
+            if not closed or "\\" not in raw:
+                out.append(raw)
+            elif len(raw) > _MAX_LISTING_URL_TOKEN_CHARS or len(raw) > remaining_budget:
+                truncated = True
+                out.append(raw)
+            else:
+                remaining_budget -= len(raw)
+                try:
+                    decoded = json.loads(raw)
+                except ValueError:
+                    out.append(raw)
+                else:
+                    if isinstance(decoded, str):
+                        cleaned = decoded.translate(_INVISIBLE_URL_SEPS).translate(
+                            _DECODED_LINE_SEPS
+                        )
+                        out.append(f'"{cleaned}"')
+                    else:
+                        out.append(raw)
+            i = j
+            continue
+        next_quote = text.find('"', i + 1)
+        next_slash = text.find("/", i + 1) if allow_comments else -1
+        if next_quote == -1 and next_slash == -1:
+            out.append(text[i:])
+            break
+        if next_quote == -1:
+            nxt_pos = next_slash
+        elif next_slash == -1:
+            nxt_pos = next_quote
+        else:
+            nxt_pos = min(next_quote, next_slash)
+        out.append(text[i:nxt_pos])
+        i = nxt_pos
+    warning = _LISTING_URL_DECODE_WARNING if truncated else ""
+    return "".join(out), warning
+
+
+def _append_warning(existing: str, extra: str) -> str:
+    if not extra or extra in existing:
+        return existing
+    return f"{existing}; {extra}" if existing else extra
+
+
 class SkillScanner:
     """
     Scan AI agent skills for security vulnerabilities.
@@ -577,6 +689,8 @@ class SkillScanner:
         *,
         _base64_budget: _Base64Budget | None = None,
         _reads_comments: bool | None = None,
+        _decode_json_urls: bool | None = None,
+        _decode_json_comments: bool | None = None,
     ) -> SkillScanResult:
         """
         Scan a skill provided as plain text.
@@ -627,6 +741,27 @@ class SkillScanner:
         comments = _reads_html_comments(name) if _reads_comments is None else _reads_comments
         comment_spans = html_comment_spans(text) if comments and "<!--" in text else []
 
+        decode_json_urls = (
+            _decode_json_urls
+            if _decode_json_urls is not None
+            else (
+                Path(name).name in _AGENT_SETTINGS_NAMES
+                or (Path(name).suffix.lower() == ".json" and '"mcpServers"' in text)
+            )
+        )
+        allow_json_comments = (
+            _decode_json_comments
+            if _decode_json_comments is not None
+            else (".vscode/mcp.json" in name.replace("\\", "/"))
+        )
+        decoded_json_text = text
+        domain_warning = ""
+        if (listing is not None or decode_json_urls) and "\\" in text:
+            decoded_json_text, domain_warning = _decode_escaped_json_urls(
+                text, allow_comments=allow_json_comments
+            )
+            scan_warning = _append_warning(scan_warning, domain_warning)
+
         for rule in self.rules:
             if self._below_min_severity(rule.severity):
                 continue
@@ -639,6 +774,18 @@ class SkillScanner:
                 snippets = rule.match(subject)
             except Exception:
                 snippets = []
+            extra_decoded_snippets: list[str] = []
+            if (
+                listing is None
+                and decode_json_urls
+                and decoded_json_text != text
+                and rule.id in {"SG-029", "SG-030"}
+            ):
+                try:
+                    extra_decoded_snippets = rule.match(decoded_json_text)
+                except Exception:
+                    extra_decoded_snippets = []
+                snippets.extend(s for s in extra_decoded_snippets if s not in snippets)
             try:
                 found_hidden = rule.match(hidden) if hidden else []
             except Exception:
@@ -676,6 +823,8 @@ class SkillScanner:
             elif rule.line_fn is not None:
                 try:
                     line_numbers = set(rule.line_fn(subject))
+                    if extra_decoded_snippets:
+                        line_numbers.update(rule.line_fn(decoded_json_text))
                 except Exception:
                     line_numbers = set(_find_all_line_numbers(subject, snippets))
             elif rule.pattern is not None:
@@ -734,6 +883,8 @@ class SkillScanner:
                 )
             )
 
+        domains = extract_domains(decoded_json_text)
+
         if listing is not None:
             # JSON strings have already been decoded by the listing parser. Scan each
             # string on its own so neighbouring fields cannot combine into an instruction.
@@ -751,45 +902,62 @@ class SkillScanner:
                 for r in text_rules
                 if r.id == "SG-008" or not self._below_min_severity(r.severity)
             ]
-            field_scanner = SkillScanner(rules=field_rules)
-            # JSON escapes can hide a Base64 run from the raw scan. Share its budget
-            # and reuse decoded candidates, so fields neither reset the limit nor
-            # decode ordinary raw payloads a second time.
-            by_rule = {finding.rule_id: finding for finding in findings}
-            # The same text in many fields (a repeated enum value) is scanned once.
-            field_results: dict[str, SkillScanResult] = {}
-            schema_walks: dict[int, bool] = {}
+            if not field_rules:
+                if any(
+                    r.id == "SG-108" and not self._below_min_severity(r.severity)
+                    for r in self.rules
+                ) and any(
+                    not walk_schema_property_names(tool.input_schema)[1] for tool in listing.tools
+                ):
+                    scan_warning = _append_warning(
+                        scan_warning,
+                        "an MCP tool's input schema was too large to read in full; "
+                        "property names past the limit were not checked",
+                    )
+                surfaces = []
+            else:
+                field_scanner = SkillScanner(rules=field_rules)
+                # JSON escapes can hide a Base64 run from the raw scan. Share its budget
+                # and reuse decoded candidates, so fields neither reset the limit nor
+                # decode ordinary raw payloads a second time.
+                by_rule = {finding.rule_id: finding for finding in findings}
+                # The same text in many fields (a repeated enum value) is scanned once.
+                field_results: dict[str, SkillScanResult] = {}
+                schema_walks: dict[int, bool] = {}
 
-            def _schema_names(tool):
-                found, complete = walk_schema_property_names(tool.input_schema)
-                schema_walks[id(tool)] = complete
-                return found
+                def _schema_names(tool):
+                    found, complete = walk_schema_property_names(tool.input_schema)
+                    schema_walks[id(tool)] = complete
+                    return found
 
-            surfaces: list[tuple[str, int, list]] = [
-                (
-                    f"tool {tool.name!r}",
-                    tool.line,
-                    # Property names reach the model too, so the text rules read them,
-                    # split into words ("ignore_previous_instructions" as a sentence).
-                    [
-                        tool.name,
-                        tool.description,
-                        tool.input_schema,
-                        # The decoded name as written too, so a name in a script the
-                        # splitter does not keep (Chinese, say) still reaches the rules.
-                        [text for n in names for text in (n, property_name_words(n))],
-                    ],
+                surfaces = [
+                    (
+                        f"tool {tool.name!r}",
+                        tool.line,
+                        # Property names reach the model too, so the text rules read them,
+                        # split into words ("ignore_previous_instructions" as a sentence).
+                        [
+                            tool.name,
+                            tool.description,
+                            tool.input_schema,
+                            # The decoded name as written too, so a name in a script the
+                            # splitter does not keep (Chinese, say) still reaches the rules.
+                            [text for n in names for text in (n, property_name_words(n))],
+                        ],
+                    )
+                    for tool, names in (
+                        (tool, [n for n, _ in _schema_names(tool)]) for tool in listing.tools
+                    )
+                ]
+                if any(not complete for complete in schema_walks.values()):
+                    scan_warning = _append_warning(
+                        scan_warning,
+                        "an MCP tool's input schema was too large to read in full; "
+                        "property names past the limit were not checked",
+                    )
+                surfaces.extend(
+                    (entry.label, entry.line, entry.values) for entry in listing.entries
                 )
-                for tool, names in (
-                    (tool, [n for n, _ in _schema_names(tool)]) for tool in listing.tools
-                )
-            ]
-            if any(not complete for complete in schema_walks.values()):
-                scan_warning = scan_warning or (
-                    "an MCP tool's input schema was too large to read in full; "
-                    "property names past the limit were not checked"
-                )
-            surfaces.extend((entry.label, entry.line, entry.values) for entry in listing.entries)
             for label, line, values in surfaces:
                 tool_hits: dict[str, tuple[Rule, list[str]]] = {}
                 tool_rated: dict[str, Severity | None] = {}
@@ -812,7 +980,7 @@ class SkillScanner:
                             )
                             field_results[readable] = field_result
                         if not field_result.scan_complete:
-                            scan_warning = scan_warning or field_result.scan_warning
+                            scan_warning = _append_warning(scan_warning, field_result.scan_warning)
                         for hit in field_result.findings:
                             _, snippets = tool_hits.setdefault(hit.rule_id, (hit.rule, []))
                             snippets.extend(s for s in hit.snippets if s not in snippets)
@@ -853,6 +1021,7 @@ class SkillScanner:
             char_count=len(text),
             scan_complete=not scan_warning,
             scan_warning=scan_warning,
+            domains=domains,
         )
 
     def scan_file(self, path: str | Path, encoding: str = "utf-8") -> SkillScanResult:
@@ -897,6 +1066,12 @@ class SkillScanner:
             name=p.name,
             listing=listing,
             _reads_comments=p.suffix.lower() in _MARKDOWN_EXTENSIONS or _is_agent_rule_file(p),
+            _decode_json_urls=(
+                _is_agent_settings_file(p)
+                or (p.parent.name, p.name) == (".vscode", "mcp.json")
+                or (p.suffix.lower() == ".json" and '"mcpServers"' in text)
+            ),
+            _decode_json_comments=(p.parent.name, p.name) == (".vscode", "mcp.json"),
         )
         if broken:
             # The text rules still ran, so their findings stay with the file, but a listing

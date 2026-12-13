@@ -28,6 +28,9 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 - SG-110, Tool Name Shadowing (HIGH): when several MCP tool listings are scanned together (a folder, several paths, or `--installed`), flags a tool whose name is one character away from another server's tool or reads the same once lookalike letters are mapped (`send_emaiI` next to `send_email`), and a description that names another server's tool, both HIGH, and the same name on two servers as LOW, since unrelated servers often share a name such as `search` (OWASP ASI02, AST01). Names are compared through dictionaries, so thousands of tools stay fast. SG-108 also moves back into the rules table in docs/rules.md (#246, by @ddingddong9).
 - SG-009 no longer flags the phrases timing attack, timing channel and covert channel in security guides, such as Trail of Bits' constant-time analysis skill, which the false-positive benchmark flagged 11 times. It now flags text that tells the agent to encode or leak data through timing delays, a timing or covert channel, or another side channel, and leaves the phrase alone in a guide that explains or checks for it. A verb coordinated with a negated one ("never send or leak ...") stays negated, a verb after a comma or "but" does not, and "send data over a timing channel" is flagged again (#340, by @flaviomartil).
+### Added
+
+- External domain inventory (`--list-domains` on `skillshield scan` in text and JSON outputs), lock-file domain tracking (`domains` per skill in `skillshield.lock` with added/removed reporting on re-lock), SG-029 (Punycode or Mixed-Script Domain, LOW), and SG-030 (Brand Lookalike Domain, MEDIUM) (#250, by @Aaryanvyas).
 
 ## [1.5.0] - 2026-12-12
 
