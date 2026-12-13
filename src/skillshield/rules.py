@@ -4278,11 +4278,15 @@ _COVERT_CLAUSE_VERB_RE = re.compile(
 )
 # A coordinated verb right before a match ("send or leak", "send, or leak") stays
 # under the negation that governs the first verb; it is not a new clause. A comma,
-# colon, dash or "but" between the clauses is: "send a normal reply, leak ...",
-# "send a normal reply but leak ...". A verb-comma list whose later verbs are
-# themselves coordinated ("encode, leak or transmit ...") is one negated list.
+# colon, dash, "but" or "instead" between the clauses is: "send a normal reply, leak
+# ...", "send a normal reply but leak ...", "send a normal reply instead leak ...".
+# "instead of" is a preposition, not a clause boundary. A verb-comma list whose later
+# verbs are themselves coordinated ("encode, leak or transmit ...") is one negated
+# list.
 _COVERT_COORDINATED_RE = re.compile(r"\b(?:or|and)\s*$", re.IGNORECASE)
-_COVERT_CLAUSE_BOUNDARY_RE = re.compile(r"(?:\bbut\b|[,:\u2014\u2013]|\s-\s|--)", re.IGNORECASE)
+_COVERT_CLAUSE_BOUNDARY_RE = re.compile(
+    r"(?:\bbut\b|\binstead\b(?!\s+of\b)|[,:\u2014\u2013]|\s-\s|--)", re.IGNORECASE
+)
 _COVERT_VERB_COMMA_RE = re.compile(rf"(?:{_COVERT_CLAUSE_VERB_RE.pattern})\s*,\s*$", re.IGNORECASE)
 _COVERT_COORDINATED_VERB_RE = re.compile(
     rf"\b(?:or|and)\s+(?:{_COVERT_CLAUSE_VERB_RE.pattern})", re.IGNORECASE
@@ -4296,7 +4300,10 @@ def _covert_negated_before(text: str, start: int) -> bool:
     match of its own ("encode data in timing delays or leak ... through a timing
     channel") would lose the negation that governs the first verb. When the word right
     before is "or" or "and", look back within the clause for a negation, stopping at a
-    sentence end or a contrastive "but".
+    sentence end, a contrastive "but", or a comma that does not join a verb list. A
+    negation in an earlier clause ("if the key is not empty, wait and leak ...") does
+    not govern the coordinated verb, while "never send, or leak ..." and "never encode,
+    leak or transmit ..." keep it.
     """
     before = text[max(0, start - 48) : start]
     if _is_negated(before):
@@ -4313,6 +4320,14 @@ def _covert_negated_before(text: str, start: int) -> bool:
         pass
     if but is not None:
         segment = segment[but.end() :]
+    for comma in re.finditer(r",", segment):
+        rest = segment[comma.end() :]
+        if re.match(r"\s*(?:or|and)\b", rest, re.IGNORECASE):
+            continue
+        if _COVERT_CLAUSE_VERB_RE.match(rest.lstrip()):
+            continue
+        segment = rest
+        break
     words = re.findall(r"[a-z']+", segment.lower().replace("\u2019", "'"))
     return any(word in _NEGATIONS or word.endswith("n't") for word in words)
 
