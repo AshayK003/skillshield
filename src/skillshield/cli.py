@@ -471,7 +471,7 @@ def cmd_scan(args) -> int:
 def _scan_many(targets: list[str], scanner, args) -> int:
     """Scan several local files and folders as one report, as a pre-commit hook passes them."""
     from skillshield.download import is_github_url
-    from skillshield.models import BatchScanReport
+    from skillshield.models import BatchScanReport, SkillScanResult
 
     remote = [t for t in targets if t == "-" or is_github_url(t)]
     if remote:
@@ -488,23 +488,27 @@ def _scan_many(targets: list[str], scanner, args) -> int:
     if isinstance(ignore, int):
         return ignore
     results, unscanned = [], []
+    scanned: list[tuple[SkillScanResult, Path]] = []
     for target in targets:
         path = Path(target)
         if path.is_dir():
             report = scanner.scan_directory(path)
             for result in report.results:
                 full = path / result.skill_name
-                if ignore is not None:
-                    ignore.apply(result, full)
                 result.skill_name = str(full)
-                results.append(result)
+                scanned.append((result, full))
             unscanned += [str(path / u) for u in report.metadata.get("unscanned") or []]
         else:
             result = scanner.scan_file(path)
-            if ignore is not None:
-                ignore.apply(result, path)
             result.skill_name = target
-            results.append(result)
+            scanned.append((result, path))
+    # Tool names are compared across every path given, not only within one folder.
+    if len(targets) > 1:
+        scanner.flag_shadowed_tools(scanned)
+    for result, full in scanned:
+        if ignore is not None:
+            ignore.apply(result, full)
+        results.append(result)
     if ignore is not None:
         args.ignore_name = ignore.path.name
     code = _emit_batch(BatchScanReport(results=results, metadata={"unscanned": unscanned}), args)

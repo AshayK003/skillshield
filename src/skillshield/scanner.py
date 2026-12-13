@@ -22,10 +22,12 @@ from skillshield.rules import (
     ALL_RULES,
     RULE_COMPILED_PYTHON,
     RULE_FILLER_PADDING,
+    RULE_TOOL_SHADOWING,
     Rule,
     Severity,
     _escape_control_characters,
     _text_without_filler,
+    find_tool_shadowing,
     hidden_tag_match_details,
     hidden_tag_text_with_lines,
     html_comment_spans,
@@ -1017,12 +1019,15 @@ class SkillScanner:
         results: list[SkillScanResult] = []
         total = len(paths) + len(compiled)
 
+        scanned: list[tuple[SkillScanResult, Path]] = []
         for i, path in enumerate(paths):
             name = path.relative_to(base).as_posix()
             on_progress and on_progress(name, i + 1, total)
             result = self.scan_file(path)
             result.skill_name = name
             results.append(result)
+            scanned.append((result, path))
+        self.flag_shadowed_tools(scanned)
 
         for i, path in enumerate(compiled, start=len(paths)):
             name = path.relative_to(base).as_posix()
@@ -1047,6 +1052,69 @@ class SkillScanner:
 
         metadata = {"unscanned": sorted(unscanned)} if unscanned else {}
         return BatchScanReport(results=results, metadata=metadata)
+
+    def flag_shadowed_tools(self, files: list[tuple[SkillScanResult, Path]]) -> None:
+        """
+        Compare the MCP tool listings among files scanned together, for SG-110.
+
+        A tool that has the same name as another server's tool, a lookalike of it, or a
+        description naming it, gets an SG-110 finding in its own file's result, and that
+        result's score is worked out again. Calling this again on the same results replaces
+        their SG-110 findings rather than adding to them.
+
+        Args:
+            files: (result, path) for each file scanned together
+        """
+        rule = next((r for r in self.rules if r.id == RULE_TOOL_SHADOWING.id), None)
+        parsed: list[tuple[SkillScanResult, str, ToolListing]] = []
+        for result, path in files:
+            before = len(result.findings)
+            result.findings = [f for f in result.findings if f.rule_id != RULE_TOOL_SHADOWING.id]
+            if len(result.findings) != before:
+                self._rescore(result)
+            if rule is None:
+                continue
+            if result.risk_level == "ERROR" or Path(path).suffix.lower() not in LISTING_EXTENSIONS:
+                continue
+            try:
+                listing = parse_listing(
+                    _read_text(Path(path), "utf-8"), Path(path).suffix, Path(path).name
+                )
+            except Exception:
+                continue
+            if listing is None or listing.format == "a2a" or not listing.tools:
+                continue
+            server = listing.server_info.get("name") if listing.server_info else None
+            label = (
+                f"server {server!r} ({result.skill_name})"
+                if isinstance(server, str) and server
+                else result.skill_name
+            )
+            parsed.append((result, label, listing))
+        if rule is None or len(parsed) < 2:
+            return
+        hits = find_tool_shadowing([(label, listing) for _, label, listing in parsed])
+        for (result, _label, _listing), found in zip(parsed, hits):
+            found = [hit for hit in found if not self._below_min_severity(hit[2])]
+            if not found:
+                continue
+            rated = _at_most(_highest(*(severity for _, _, severity in found)), rule.severity)
+            result.findings.append(
+                Finding(
+                    rule=rule,
+                    snippets=[snippet for _, snippet, _ in found],
+                    line_numbers=sorted({tool.line for tool, _, _ in found if tool.line >= 1}),
+                    rated_severity=rated,
+                )
+            )
+            self._rescore(result)
+
+    @staticmethod
+    def _rescore(result: SkillScanResult) -> None:
+        if result.risk_level == "ERROR":
+            return
+        result.risk_score = _compute_risk_score(result.findings)
+        result.risk_level = _risk_level(result.risk_score, result.findings)
 
     def scan_texts(
         self,
