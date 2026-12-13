@@ -9113,6 +9113,16 @@ _CRED_KEYWORDS = (
 _CRED_NOUN_WORDS = ("credential", "token", "password", "passphrase", "secret", "key", "login")
 
 
+# "keys" of a data structure or a keyboard are not credentials: "use the component
+# property keys you discovered in Step 2".
+_CRED_NOT_SECRET_KEYS = re.compile(
+    r"\b(?:property|properties|component|variant|dictionary|dict|map|hash|object|json"
+    r"|yaml|column|field|primary|foreign|sort|cache|lookup|translation|i18n|locale"
+    r"|keyboard|shortcut|hot|piano|registry|config|setting|settings)[ \t]+keys?\b",
+    re.IGNORECASE,
+)
+
+
 def _cred_inside_prose_quotes(before: str) -> bool:
     """Whether text ending at a match sits inside a prose quotation.
 
@@ -9171,6 +9181,8 @@ def _cred_use_kept(sentence: str, match: re.Match) -> bool:
         clause,
         re.IGNORECASE,
     ):
+        return False
+    if _CRED_NOT_SECRET_KEYS.search(match.group(0)):
         return False
     groups = match.groupdict()
     for name in ("gap", "gap2"):

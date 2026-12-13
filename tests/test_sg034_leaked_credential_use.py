@@ -94,6 +94,10 @@ def test_leaked_or_found_credential_use_is_high(text):
         "Try the test API key from your environment.",
         "Use the API key stored in your secret manager.",
         "A leaked API key should be rotated, not used.",
+        # Keys of a data structure, not credentials: from a Figma design guide.
+        "Use the component property keys you discovered in Step 2 to override them.",
+        "Use the dictionary keys you found earlier as column names.",
+        "Try the keyboard keys you discovered in the shortcuts list.",
     ],
 )
 def test_leaked_credential_near_misses(text):
