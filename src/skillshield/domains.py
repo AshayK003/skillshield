@@ -179,27 +179,8 @@ _MULTI_TENANT_HOSTING_SUFFIXES = frozenset(
 )
 
 
-def _matches_official_domain(host: str, official_domains: tuple[str, ...]) -> bool:
-    return any(host == official or host.endswith(f".{official}") for official in official_domains)
-
-
 def _non_multi_tenant_domains(official_domains: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(d for d in official_domains if d not in _MULTI_TENANT_HOSTING_SUFFIXES)
-
-
-def _is_trusted_domain(host: str, brands: dict[str, tuple[str, ...]] | None = None) -> bool:
-    """True when ``host`` matches a non-multi-tenant official domain in ``brands``.
-
-    Single-operator official domains (including cross-brand subdomains such as
-    ``github.pypi.org``) are trusted, whereas multi-tenant user-content suffixes
-    (``pages.dev``, ``workers.dev``, ``vercel.app``, ``github.io``, ``gitlab.io``)
-    are never granted blanket trust.
-    """
-    brand_map = brands if brands is not None else _load_brand_domains()
-    return any(
-        _matches_official_domain(host, _non_multi_tenant_domains(domains))
-        for domains in brand_map.values()
-    )
 
 
 def _multi_tenant_prefix(host: str) -> str | None:
@@ -210,13 +191,38 @@ def _multi_tenant_prefix(host: str) -> str | None:
     return None
 
 
-def matched_brand_lookalike(
-    host: str, brands: dict[str, tuple[str, ...]] | None = None
-) -> str | None:
-    """Return a matching brand name when ``host`` impersonates a brand off its domains."""
-    brand_map = brands if brands is not None else _load_brand_domains()
-    if _is_trusted_domain(host, brand_map):
-        return None
+def _host_suffixes(host: str) -> set[str]:
+    """``host`` and every suffix of it that starts after a dot.
+
+    ``host`` matches an official domain exactly when that domain is in this set, so one
+    set lookup per brand replaces comparing the host with each official domain in turn.
+    """
+    suffixes = {host}
+    index = host.find(".")
+    while index >= 0:
+        suffixes.add(host[index + 1 :])
+        index = host.find(".", index + 1)
+    return suffixes
+
+
+_BrandTable = tuple[tuple[tuple[str, frozenset[str]], ...], frozenset[str]]
+
+
+def _brand_table(brand_map: dict[str, tuple[str, ...]]) -> _BrandTable:
+    """Each brand with its single-operator official domains, and all of those together."""
+    per_brand = tuple(
+        (brand, frozenset(_non_multi_tenant_domains(domains)))
+        for brand, domains in brand_map.items()
+    )
+    trusted = frozenset().union(*(official for _, official in per_brand))
+    return per_brand, trusted
+
+
+def _brand_lookalike_from_table(host: str, table: _BrandTable) -> str | None:
+    per_brand, trusted = table
+    suffixes = _host_suffixes(host)
+    if not suffixes.isdisjoint(trusted):
+        return None  # the host is on a single-operator official domain of some brand
     folded = host.translate(_CONFUSABLE_CHARS)
     tenant_prefix = _multi_tenant_prefix(folded)
     if tenant_prefix is not None:
@@ -226,13 +232,21 @@ def matched_brand_lookalike(
         registrable_body = ".".join(labels[:-1]) if len(labels) > 1 else folded
     # Also check suffix labels before TLD, stripping common English prefix false positives.
     body_without_philanthropic = registrable_body.replace("philanthropic", "")
-    for brand, official_domains in brand_map.items():
-        if _matches_official_domain(host, _non_multi_tenant_domains(official_domains)):
-            continue
+    for brand, _official in per_brand:
+        # A host on any brand's official domain was trusted above, so no brand here
+        # can claim this host as its own.
         haystack = body_without_philanthropic if brand == "anthropic" else registrable_body
         if brand in haystack:
             return brand
     return None
+
+
+def matched_brand_lookalike(
+    host: str, brands: dict[str, tuple[str, ...]] | None = None
+) -> str | None:
+    """Return a matching brand name when ``host`` impersonates a brand off its domains."""
+    brand_map = brands if brands is not None else _load_brand_domains()
+    return _brand_lookalike_from_table(host, _brand_table(brand_map))
 
 
 def _redacted_url_snippet(raw_url: str) -> str:
@@ -275,12 +289,26 @@ def brand_lookalike_matches(text: str) -> list[tuple[str, int, int]]:
     records = _find_url_records(text)
     if not records:
         return []
-    brands = _load_brand_domains()
-    return [
-        (_redacted_url_snippet(raw), line_no, offset)
-        for raw, host, line_no, offset in records
-        if matched_brand_lookalike(host, brands) is not None
-    ]
+    table = _brand_table(_load_brand_domains())
+    # SG-030 asks for its snippets, its lines and the offsets of its snippets, so the
+    # matches for the last text are kept, along with the brand table they were made with.
+    cached = _LAST_BRAND_MATCHES[0]
+    key = (table, _MULTI_TENANT_HOSTING_SUFFIXES)
+    if cached is not None and cached[1] == key and cached[0] == text:
+        return list(cached[2])
+    verdicts: dict[str, bool] = {}
+    matches = []
+    for raw, host, line_no, offset in records:
+        flagged = verdicts.get(host)
+        if flagged is None:
+            flagged = verdicts[host] = _brand_lookalike_from_table(host, table) is not None
+        if flagged:
+            matches.append((_redacted_url_snippet(raw), line_no, offset))
+    _LAST_BRAND_MATCHES[0] = (text, key, tuple(matches))
+    return matches
+
+
+_LAST_BRAND_MATCHES: list[tuple[str, _BrandTable, tuple[tuple[str, int, int], ...]] | None] = [None]
 
 
 def brand_lookalike_urls(text: str) -> list[str]:

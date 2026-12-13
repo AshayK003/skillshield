@@ -546,3 +546,29 @@ def test_lock_does_not_persist_domains_from_out_of_root_symlink(tmp_path, monkey
     assert _run_cli(monkeypatch, "lock", "skills") == 0
     locked = json.loads((tmp_path / "skillshield.lock").read_text(encoding="utf-8"))
     assert locked["skills"]["skills/linked"]["domains"] == ["docs.example"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "https://github-login.example.com/ " * 30_000,
+        "http://xn--githb-abc.example " * 40_000,
+        "".join(f"https://github-{i}.example/ " for i in range(40_000)),
+    ],
+)
+def test_brand_lookalike_scan_is_fast_on_many_urls(text):
+    # The scanner asks SG-030 for its snippets, its lines and their offsets: all three
+    # together must stay inside the one-second budget, also when every host differs.
+    import time
+
+    from skillshield import domains
+    from skillshield.rules import RULE_BRAND_LOOKALIKE_DOMAIN
+
+    cache = getattr(domains, "_LAST_BRAND_MATCHES", None)
+    if cache is not None:
+        cache[0] = None  # time a cold scan, not a cached one
+    start = time.perf_counter()
+    RULE_BRAND_LOOKALIKE_DOMAIN.match(text)
+    RULE_BRAND_LOOKALIKE_DOMAIN.line_fn(text)
+    domains.brand_lookalike_matches(text)
+    assert time.perf_counter() - start < 1
