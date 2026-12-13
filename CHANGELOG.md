@@ -13,6 +13,7 @@ All notable changes to this project are listed here. The format follows [Keep a 
 ### Added
 
 - The README is now available in Spanish at `docs/translations/README.es.md`, linked from a "Read this in" line under the badges. (#308, by @pablodt00)
+- SG-003, Privilege Escalation: `shell=True`, `os.system(` and `eval(input(` (and kin) now rate MEDIUM instead of CRITICAL. They are risky calls, not privilege escalation. `sudo … bash`, "run as root" and `chmod 777` stay CRITICAL (#343, by @flaviomartil).
 
 ## [1.5.0] - 2026-12-12
 
