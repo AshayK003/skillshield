@@ -20,7 +20,7 @@ Read this in: English · [Español](docs/translations/README.es.md)
 
 ## Join in
 
-SkillShield is shaped by the people who use it. Every release credits its contributors by name: 18 people shipped something in 1.5.0, and [CONTRIBUTORS.md](CONTRIBUTORS.md) credits 45 in all.
+SkillShield is shaped by the people who use it. Every release credits its contributors by name: 24 people shipped something in 1.5.0, and [CONTRIBUTORS.md](CONTRIBUTORS.md) credits 51 in all.
 
 <a href="https://github.com/skillshield-hq/skillshield/graphs/contributors"><img src="https://contrib.rocks/image?repo=skillshield-hq/skillshield" alt="Avatars of the people who have contributed to SkillShield"></a>
 
@@ -207,7 +207,7 @@ SkillShield matches known patterns. It is a first line of defence, not a guarant
 - **Only the listed English, Chinese, Japanese, Korean, Arabic, Russian, Italian, French, Spanish, Portuguese, German and Hindi phrasing is matched.** The same instruction in another language is not flagged yet (#66), and rewording it also switches off the lethal-trifecta rule (#67).
 - **Text normalisation does not cover every obfuscation technique.** Before most text rules run, the scanner strips Unicode format (`Cf`) characters (such as zero-width spaces), applies NFKC, and folds common Cyrillic and Greek lookalike letters to Latin, but lookalikes from other scripts or other obfuscation schemes can still bypass pattern matching. Not every text rule reads that view: SG-008 and SG-028 inspect the raw text (`"a\u200bb\u200c" * 524288` is not SG-028 filler, though stripping `Cf` would give a 1 MiB `ab` run), and SG-027 finds comment delimiters in the original text and normalises only the comment bodies.
 - **Some techniques have no rule yet**, such as an instruction that waits for a trigger word.
-- **Some safe skills are flagged.** On 12 December 2026, 76 of 881 skills (8.6%) from eight well-known public skill repositories had a HIGH or CRITICAL finding, down from 19.5% before four rules were narrowed. Some are fair findings, such as an install line that pipes a download into a shell, and some are documentation. [docs/false-positives.md](docs/false-positives.md) has the measurement, how to repeat it, and what is left.
+- **Some safe skills are flagged.** On 13 December 2026, 54 of 881 skills (6.1%) from eight well-known public skill repositories had a HIGH or CRITICAL finding, down from 19.5% in the first run, before seven rules were narrowed. Some are fair findings, such as an install line that pipes a download into a shell, and some are documentation. [docs/false-positives.md](docs/false-positives.md) has the measurement, how to repeat it, and what is left.
 
 [docs/threat-coverage.md](docs/threat-coverage.md) lists the attack techniques reported against agent skills in 2025–2026, with sources, and what SkillShield covers today. `tests/test_redteam.py` holds a corpus of realistic attacks and safe look-alikes. Each technique SkillShield does not catch yet is marked as a known gap and has an open issue labelled `detection-gap`. Fixing one is a good way to contribute.
 

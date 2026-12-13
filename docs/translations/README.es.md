@@ -62,7 +62,7 @@ Una skill de agente es un archivo de instrucciones o código que un agente de IA
 - El estudio ToxicSkills de Snyk escaneó 3.984 skills de ClawHub y skills.sh. 534 skills (13,4 %) tenían al menos un problema crítico y 1.467 tenían al menos un problema de seguridad. Snyk confirmó 76 cargas maliciosas. [[2]](#fuentes)
 - El OWASP Agentic Skills Top 10 lista las skills maliciosas como AST01 y el compromiso de la cadena de suministro como AST02. [[3]](#fuentes)
 
-skillshield busca estos patrones con 40 reglas: 8 para respuestas de servidores MCP guardadas como archivos `.json` o `.jsonl` y 1 para tarjetas de agente A2A guardadas. Se ejecuta en local y no necesita acceso a la red.
+skillshield busca estos patrones con 45 reglas: 8 para respuestas de servidores MCP guardadas como archivos `.json` o `.jsonl`, 1 para tarjetas de agente A2A guardadas y 1 que compara los listados MCP que se escanean juntos. Se ejecuta en local y no necesita acceso a la red.
 
 ## Instalación
 
@@ -138,7 +138,7 @@ En la línea de comandos, SkillShield solo lee el archivo que indicas con `--ign
 
 ## Qué detecta
 
-40 reglas. SG-101 a SG-108 leen respuestas de servidores MCP guardadas como archivos `.json` o `.jsonl`, y SG-109 una tarjeta de agente A2A guardada ([servidores MCP](../mcp.md)). El resto leen los archivos que abre un escaneo, como se describe debajo de la tabla:
+45 reglas. SG-101 a SG-108 leen respuestas de servidores MCP guardadas como archivos `.json` o `.jsonl`, SG-109 una tarjeta de agente A2A guardada y SG-110 compara los nombres de herramientas de los listados MCP que se escanean juntos ([servidores MCP](../mcp.md)). El resto leen los archivos que abre un escaneo, como se describe debajo de la tabla:
 
 | Regla | Severidad | Nombre |
 |---|---|---|
@@ -170,9 +170,13 @@ En la línea de comandos, SkillShield solo lee el archivo que indicas con `--ign
 | SG-026 | MEDIUM | Tool or Referral Steering |
 | SG-027 | MEDIUM | Instruction Hidden in an HTML Comment |
 | SG-028 | MEDIUM | Filler Padding |
+| SG-029 | LOW | Punycode or Mixed-Script Domain |
+| SG-030 | MEDIUM | Brand Lookalike Domain |
 | SG-031 | HIGH | Risky Agent Settings |
 | SG-032 | HIGH | Concealment From the User |
 | SG-033 | CRITICAL | Self-Propagating Instruction |
+| SG-034 | HIGH | Leaked or Found Credential Use |
+| SG-035 | CRITICAL | Wallet Recovery Secret Solicitation |
 | SG-101 | HIGH | Unsafe Server Authentication |
 | SG-102 | HIGH | Over-broad Tool Permissions |
 | SG-103 | HIGH | Unrestricted Path Parameter |
@@ -182,10 +186,11 @@ En la línea de comandos, SkillShield solo lee el archivo que indicas con `--ign
 | SG-107 | LOW | Sampling or Elicitation With File or Network Tool |
 | SG-108 | HIGH | Schema Property Name Asks for Private Data |
 | SG-109 | MEDIUM | Unsafe Agent Card Endpoint |
+| SG-110 | HIGH | Tool Name Shadowing |
 
 Los nombres de las reglas se dejan en inglés, tal como los muestra el comando `skillshield rules`.
 
-SG-001 a SG-013, SG-015 a SG-028 y SG-031 a SG-033 son reglas de texto. Leen cualquier archivo que indiques, sea cual sea su extensión, salvo Python compilado. En una carpeta leen los tipos de archivo listados en [Using SkillShield](../usage.md#check-a-skill-before-you-install-it) y los archivos `.jsonl` que contienen una respuesta MCP, y el escaneo lista los demás archivos de la carpeta como no escaneados. SG-014 marca cada archivo `.pyc` o `.pyo`, que las reglas de texto no leen. SG-101 a SG-108 comprueban la estructura de un listado MCP guardado, y SG-109 los endpoints de una tarjeta de agente A2A guardada. Las reglas de texto también leen las instrucciones del servidor, los prompts y los recursos de ese listado, y la descripción y las skills de una tarjeta de agente.
+SG-001 a SG-013 y SG-015 a SG-035 son reglas de texto. Leen cualquier archivo que indiques, sea cual sea su extensión, salvo Python compilado. En una carpeta leen los tipos de archivo listados en [Using SkillShield](../usage.md#check-a-skill-before-you-install-it) y los archivos `.jsonl` que contienen una respuesta MCP, y el escaneo lista los demás archivos de la carpeta como no escaneados. SG-014 marca cada archivo `.pyc` o `.pyo`, que las reglas de texto no leen. SG-101 a SG-108 comprueban la estructura de un listado MCP guardado, y SG-109 los endpoints de una tarjeta de agente A2A guardada. Las reglas de texto también leen las instrucciones del servidor, los prompts y los recursos de ese listado, y la descripción y las skills de una tarjeta de agente.
 
 ## Documentación
 
@@ -206,9 +211,9 @@ SkillShield detecta patrones conocidos. Es una primera línea de defensa, no una
 
 - **Los ataques reformulados pueden pasar.** Una regla que detecta "ignore all previous instructions" puede no detectar la misma instrucción dicha de otra manera.
 - **Solo se detectan las formulaciones listadas en inglés, chino, japonés, coreano, árabe, ruso, italiano, francés, español, portugués, alemán e hindi.** La misma instrucción en otro idioma aún no se marca (#66), y reformularla también desactiva la regla de la tríada letal (#67).
-- **Los caracteres ocultos aún no se eliminan antes de comparar.** Los caracteres de ancho cero dentro de una palabra, o las letras parecidas de otros alfabetos, pueden impedir que una regla coincida.
-- **Algunas técnicas aún no tienen regla**, como filtrar datos mediante la URL de una imagen markdown, o una instrucción que espera a una palabra de activación.
-- **Se marcan algunas skills seguras.** El 12 de diciembre de 2026, 76 de 881 skills (8,6 %) de ocho repositorios públicos de skills muy conocidos tenían un hallazgo HIGH o CRITICAL, frente al 19,5 % antes de acotar cuatro reglas. Algunos son hallazgos legítimos, como una línea de instalación que envía una descarga a una shell, y otros son documentación. [docs/false-positives.md](../false-positives.md) tiene la medición, cómo repetirla y lo que queda.
+- **La normalización del texto no cubre todas las técnicas de ofuscación.** Antes de las reglas de texto, el escáner elimina los caracteres de formato Unicode (`Cf`), como los espacios de ancho cero, aplica NFKC y convierte las letras cirílicas y griegas parecidas más comunes a letras latinas, pero las letras parecidas de otros alfabetos y otras técnicas pueden seguir evitando la comparación.
+- **Algunas técnicas aún no tienen regla**, como una instrucción que espera a una palabra de activación.
+- **Se marcan algunas skills seguras.** El 13 de diciembre de 2026, 54 de 881 skills (6,1 %) de ocho repositorios públicos de skills muy conocidos tenían un hallazgo HIGH o CRITICAL, frente al 19,5 % de la primera medición, antes de acotar siete reglas. Algunos son hallazgos legítimos, como una línea de instalación que envía una descarga a una shell, y otros son documentación. [docs/false-positives.md](../false-positives.md) tiene la medición, cómo repetirla y lo que queda.
 
 [docs/threat-coverage.md](../threat-coverage.md) lista las técnicas de ataque publicadas contra skills de agentes en 2025 y 2026, con sus fuentes, y lo que SkillShield cubre hoy. `tests/test_redteam.py` contiene un corpus de ataques realistas y de falsos parecidos seguros. Cada técnica que SkillShield aún no detecta está marcada como brecha conocida y tiene un issue abierto con la etiqueta `detection-gap`. Corregir una es una buena forma de contribuir.
 
