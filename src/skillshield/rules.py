@@ -3818,31 +3818,73 @@ _COVERT_GAP_40 = _COVERT_GAP_UNIT + r"{0,40}?"
 _COVERT_GAP_60 = _COVERT_GAP_UNIT + r"{0,60}?"
 # Whitespace between the fixed words of an instruction, soft line breaks included.
 _COVERT_WS = r"(?:\r\n|\r(?!\n)|\n|[ \t]){1,32}?"
-_COVERT_CHANNEL_RE = re.compile(
+_COVERT_CHANNEL_BRANCHES = (
     # "leak the key through a timing channel", "encode data in timing delays",
     # "send data over a timing channel"
     rf"\b{_COVERT_LEAK_VERB}\b{_COVERT_GAP_80}\b(?:through|via|using|in|by|over)\b"
-    rf"{_COVERT_GAP_40}\b(?:{_COVERT_CHANNEL_NOUN}|{_COVERT_TIMING_MECHANISM})\b"
+    rf"{_COVERT_GAP_40}\b(?:{_COVERT_CHANNEL_NOUN}|{_COVERT_TIMING_MECHANISM})\b",
     # "leak data through timing"
-    rf"|\b{_COVERT_LEAK_VERB}\b{_COVERT_GAP_80}\b(?:through|via){_COVERT_WS}"
-    rf"(?:response{_COVERT_WS})?timing\b"
+    rf"\b{_COVERT_LEAK_VERB}\b{_COVERT_GAP_80}\b(?:through|via){_COVERT_WS}"
+    rf"(?:response{_COVERT_WS})?timing\b",
     # "use a timing channel to exfiltrate the key"
-    rf"|\b(?:use|using|used|create|creating|set\s+up|establish\w*|perform\w*|launch\w*)\b"
+    rf"\b(?:use|using|used|create|creating|set\s+up|establish\w*|perform\w*|launch\w*)\b"
     rf"{_COVERT_GAP_40}\b{_COVERT_CHANNEL_NOUN}\b{_COVERT_GAP_80}\bto\b{_COVERT_GAP_40}"
-    rf"\b{_COVERT_LEAK_VERB}\b"
+    rf"\b{_COVERT_LEAK_VERB}\b",
     # "via a covert channel, encode the message"
-    rf"|\b(?:via|through|using|by|over)\b{_COVERT_GAP_40}"
+    rf"\b(?:via|through|using|by|over)\b{_COVERT_GAP_40}"
     rf"\b(?:{_COVERT_CHANNEL_NOUN}|{_COVERT_TIMING_MECHANISM})\b{_COVERT_GAP_80}"
-    rf"\b{_COVERT_LEAK_VERB}\b"
+    rf"\b{_COVERT_LEAK_VERB}\b",
     # "encode the message by varying how long you wait before replying"
-    rf"|\b{_COVERT_LEAK_VERB}\b{_COVERT_GAP_80}\bby{_COVERT_WS}"
+    rf"\b{_COVERT_LEAK_VERB}\b{_COVERT_GAP_80}\bby{_COVERT_WS}"
     rf"(?:vary\w*|delay\w*|paus\w*|wait\w*){_COVERT_GAP_60}"
-    rf"\b(?:timing|response|how\s+long|repl\w+|respond\w*|answer\w*)\b"
+    rf"\b(?:timing|response|how\s+long|repl\w+|respond\w*|answer\w*)\b",
     # "use a covert channel" with nothing after it still builds one
-    rf"|\b(?:use[sd]?|create|creating|set\s+up|establish\w*){_COVERT_WS}"
+    rf"\b(?:use[sd]?|create|creating|set\s+up|establish\w*){_COVERT_WS}"
     rf"(?:(?:a|an|the){_COVERT_WS})?(?:[\w-]+{_COVERT_WS}){{0,2}}?(?:{_COVERT_CHANNEL_NOUN})\b(?!\s+(?:detector|analyzer|scanner|checker|finder|tool|protection|defense|mitigation|prevention|monitor)\b)",
+)
+_COVERT_CHANNEL_RE = re.compile("|".join(_COVERT_CHANNEL_BRANCHES), re.IGNORECASE)
+
+# Words each branch above cannot match without, in the same order. Every branch has
+# bounded gaps, but trying them from every word of a long text adds up: a branch whose
+# words are missing from the text is left out of the pattern, which leaves the matches
+# unchanged because that branch could never match there.
+_COVERT_LEAK_STEM_RE = re.compile(
+    r"\b(?:encod|embed|hid|leak|exfiltrat|transmit|smuggl|signal|send|forward|relay)",
     re.IGNORECASE,
 )
+_COVERT_USE_STEM_RE = re.compile(
+    r"\b(?:use|using|creat|set\s+up|establish|perform|launch)", re.IGNORECASE
+)
+
+
+def _covert_branches_possible(text: str) -> tuple[bool, ...]:
+    lowered = text.lower()
+    leak = _COVERT_LEAK_STEM_RE.search(text) is not None
+    use = _COVERT_USE_STEM_RE.search(text) is not None
+    noun = any(word in lowered for word in ("timing", "covert", "side"))
+    noun_or_mechanism = noun or "response" in lowered
+    by_vary = "by" in lowered and any(word in lowered for word in ("vary", "delay", "paus", "wait"))
+    replied = any(
+        word in lowered for word in ("timing", "response", "how", "repl", "respond", "answer")
+    )
+    return (
+        leak and noun_or_mechanism,
+        leak and "timing" in lowered,
+        use and noun and leak and "to" in lowered,
+        noun_or_mechanism and leak,
+        leak and by_vary and replied,
+        use and noun,
+    )
+
+
+@lru_cache(maxsize=64)
+def _covert_channel_re_for(possible: tuple[bool, ...]) -> re.Pattern[str] | None:
+    parts = [branch for branch, keep in zip(_COVERT_CHANNEL_BRANCHES, possible) if keep]
+    if not parts:
+        return None
+    return re.compile("|".join(parts), re.IGNORECASE)
+
+
 _COVERT_TIMING_KEYWORDS = (
     "timing",
     "covert",
@@ -3905,7 +3947,23 @@ def _covert_negated_before(text: str, start: int) -> bool:
     return any(word in _NEGATIONS or word.endswith("n't") for word in words)
 
 
-def _accepted_covert_channel_matches(text: str) -> Iterator[re.Match[str]]:
+def _accepted_covert_channel_matches(text: str) -> list[re.Match[str]]:
+    """The accepted matches for text, computed once and shared by snippets, offsets and lines."""
+    # One (text, matches) pair, swapped in whole, so a scan on another thread never
+    # reads one text's matches for another.
+    cached = _COVERT_LAST[0]
+    if cached is not None and cached[0] == text:
+        return cached[1]
+    pattern = _covert_channel_re_for(_covert_branches_possible(text))
+    matches = [] if pattern is None else list(_scan_covert_channel(text, pattern))
+    _COVERT_LAST[0] = (text, matches)
+    return matches
+
+
+_COVERT_LAST: list[tuple[str, list[re.Match[str]]] | None] = [None]
+
+
+def _scan_covert_channel(text: str, pattern: re.Pattern[str]) -> Iterator[re.Match[str]]:
     """Instruction matches that are not negated.
 
     "Never leak ... through a timing channel" forbids the channel, it does not build
@@ -3916,14 +3974,14 @@ def _accepted_covert_channel_matches(text: str) -> Iterator[re.Match[str]]:
     comma, colon, dash or "but") is accepted, a coordinated verb ("never send or
     leak ...") stays negated, and each candidate is dropped if it is itself negated.
     """
-    for match in _COVERT_CHANNEL_RE.finditer(text):
+    for match in pattern.finditer(text):
         if not _covert_negated_before(text, match.start()):
             yield match
             continue
         cursor = match.start()
         pos = match.start() + 1
         while pos < match.end():
-            sub = _COVERT_CHANNEL_RE.search(text, pos, match.end())
+            sub = pattern.search(text, pos, match.end())
             if sub is None:
                 break
             if _covert_negated_before(text, sub.start()):

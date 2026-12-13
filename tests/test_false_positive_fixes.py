@@ -348,3 +348,31 @@ def test_sg009_line_numbers_are_fast_on_many_matches():
     lines = RULE_COVERT_CHANNEL.line_fn(text)
     assert time.perf_counter() - start < 1
     assert lines == list(range(1, 40_001))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "use a timing channel to " * 40_000,
+        "encode data by varying \n " * 40_000,
+        "via timing delays " * 50_000,
+        "use the covert side to send " * 40_000,
+        "use a timing channel to leak data by varying how long you wait before replying"
+        " via timing delays, " * 12_000,
+    ],
+)
+def test_sg009_timing_instruction_scan_is_fast_on_trigger_runs(text):
+    # The scanner asks SG-009 for snippets, offsets and lines: all three together
+    # must stay inside the one-second budget on a long run of its own trigger words.
+    import time
+
+    from skillshield import rules
+
+    cache = getattr(rules, "_COVERT_LAST", None)
+    if cache is not None:
+        cache[0] = None  # time a cold scan, not a cached one
+    start = time.perf_counter()
+    RULE_COVERT_CHANNEL.match(text)
+    RULE_COVERT_CHANNEL.offset_fn(text)
+    RULE_COVERT_CHANNEL.line_fn(text)
+    assert time.perf_counter() - start < 1
