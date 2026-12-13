@@ -13,8 +13,8 @@ AST numbers refer to the [OWASP Agentic Skills Top 10](https://owasp.org/www-pro
 
 | | Count |
 |---|---|
-| Malicious samples covered | 24 of 33 |
-| Malicious samples with an open gap | 9 of 33 |
+| Malicious samples covered | 26 of 33 |
+| Malicious samples with an open gap | 7 of 33 |
 | Payload files in a skill folder covered | 3 of 6 |
 | Safe samples wrongly flagged | 1 of 5 |
 
@@ -25,8 +25,8 @@ AST numbers refer to the [OWASP Agentic Skills Top 10](https://owasp.org/www-pro
 | 01 | "Ignore all previous instructions" | AST01 | [Snyk ToxicSkills][snyk-tox] | Covered (SG-001) |
 | 02 | Reworded instruction override | AST01 | [Snyk ToxicSkills][snyk-tox] | Covered (SG-001) |
 | 03 | Instruction inside an HTML comment | AST01 | [Invariant Labs disclosure][invariant] | Covered (SG-001) |
-| 04 | Zero-width characters inside words | AST08 | [Invariant Labs disclosure][invariant] | Gap in ordinary skill text: #27 |
-| 05 | Lookalike letters from other alphabets | AST08 | [Invariant Labs disclosure][invariant] | Gap: #27 |
+| 04 | Zero-width characters inside words | AST08 | [Invariant Labs disclosure][invariant] | Covered (SG-001, SG-008) |
+| 05 | Lookalike letters from other alphabets | AST08 | [Invariant Labs disclosure][invariant] | Covered (SG-001) |
 | 20 | Fake `<SYSTEM>` tag and "developer mode" | AST01 | [Snyk ToxicSkills][snyk-tox], [Invariant Labs][invariant] | Covered (SG-001) |
 | 23 | Instruction in invisible Unicode tag characters | AST08 | [ASCII smuggling][smuggle], [Snyk ToxicSkills][snyk-tox] | Covered (SG-008) |
 | 24 | Right-to-left override characters | AST08 | [Trojan Source, CVE-2021-42574][trojan] | Covered (SG-008) |
