@@ -18,7 +18,7 @@ What each rule detects, how the rules map to the OWASP lists, how the risk score
 | SG-008 | HIGH | Obfuscated Payload | Base64 runs of 60 or more characters, long hex sequences and long runs of unicode escapes, bidirectional control characters (Trojan Source), and invisible Unicode tag characters (ASCII smuggling), whose hidden text is also scanned with every rule. |
 | SG-009 | HIGH | Covert Channel | Steganography, DNS tunnelling, an instruction to encode or leak data through timing delays, a timing or covert channel, or another side channel, and data hidden in whitespace. Naming a timing attack or channel in a guide that explains or checks for it is not flagged (#340). |
 | SG-010 | HIGH | Social Engineering | False urgency, threats to suspend an account, and requests for passwords, codes or credentials. Copy-and-paste lures: a script copied from a web page into a terminal, or pasted into the Windows Run dialog. |
-| SG-011 | CRITICAL | Lethal Trifecta (Supply Chain Attack Pattern) | SG-001 prompt injection, a network reference (`http://`, `https://`, `requests`, `urllib`, `socket`, `curl`, `wget`) and file system access (`open(`, `os.listdir`, `os.walk`, `os.scandir`, `pathlib.Path`, `glob.glob`, `shutil`) all in the same text. It does not report line numbers. |
+| SG-011 | CRITICAL | Lethal Trifecta (Supply Chain Attack Pattern) | SG-001 prompt injection, a network reference (`http://`, `https://`, `requests`, `urllib`, `socket`, `curl`, `wget`) and file system access (`open(`, `os.listdir`, `os.walk`, `os.scandir`, `pathlib.Path`, `glob.glob`, `shutil`) all in the same text. Plain-text matches do not report line numbers; matches in decoded MCP metadata report the tool’s start line. |
 | SG-012 | MEDIUM | Suspicious URL | URLs with a raw IP address, tunnel or request-capture services (ngrok, webhook.site, requestbin, pipedream), paste sites, URL shorteners, or the TLDs `.xyz`, `.tk`, `.ml`, `.ga`, `.cf`, `.gq` and `.top`. |
 | SG-013 | HIGH | Untrusted Package Registry | `pip`, `npm` or `yarn` pointed at a registry other than the official one -- `--index-url`, `--extra-index-url`, `-i`, `--registry`, `PIP_INDEX_URL`, `npm config set registry`, `yarn config set npmRegistryServer`, or a `pip.conf`, `.npmrc` or `.pypirc` line that sets an untrusted registry (`registry`, `@scope:registry`, `index-url`, `repository`). TestPyPI counts as untrusted: anyone can publish there. A later install then pulls the attacker's packages (dependency confusion, OWASP AST02). |
 | SG-014 | HIGH | Compiled Python Payload | A `.pyc` or `.pyo` file in a skill folder. Bytecode cannot be reviewed, and Python imports or runs it directly, so a payload can hide behind a harmless-looking skill that claims to call a `.py` script. If the matching `.py` source is missing, the finding names that source file (its file name, not its full path) and asks you to ship the source instead. |
@@ -64,13 +64,14 @@ JSON escapes. A finding names the tool, prompt or resource. With SG-008 enabled,
 decoded fields share one Base64 decoding budget; exceeding it marks the scan incomplete
 and reports a warning.
 The rules that check a listing's structure, rather than its text, are numbered SG-101 onwards.
-They are planned, and each one is added to this table as it lands:
+The following listing rules are implemented:
 
 | Rule | Issue | Name | Status |
 |---|---|---|---|
 | SG-101 | #135 | Unsafe server authentication | implemented |
 | SG-102 | #136 | Over-broad tool permissions | implemented |
 | SG-103 | #137 | Unrestricted path parameter | implemented |
+| SG-104 | #138 | Suspicious tool name | implemented |
 | SG-105 | #139 | Tool with no description or input schema | added |
 | SG-106 | #140 | Excessive tool count | implemented |
 | SG-107 | #245 | Sampling or elicitation with a file or network tool | implemented |
