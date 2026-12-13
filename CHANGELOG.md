@@ -9,6 +9,7 @@ All notable changes to this project are listed here. The format follows [Keep a 
 - Raise the two MCP tool-listing timing tests to the existing one-second performance budget to avoid intermittent failures on slow CI runners (#344, by @RafaelMenegassi).
 
 
+- SG-010 no longer flags pricing tables and product text that merely say "free" or "provides": the prize-lure pattern now needs the bait itself (a prize, a win, "claim your reward") or a free offer that asks for credentials, so "free vs Pro vs Team vs Enterprise" and "this library provides" are left alone (#339, by @jaden2dev).
 
 ## [1.5.0] - 2026-12-12
 
