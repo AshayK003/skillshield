@@ -128,6 +128,8 @@ def _normalized_host(raw_url: str) -> str | None:
     host = hostname.rstrip(".").lower()
     if "." not in host or _NOT_A_HOSTNAME.search(host):
         return None
+    if not (host[0].isdigit() or ":" in host):
+        return host  # an IP address starts with a digit (IPv4) or holds a colon (IPv6)
     try:
         ipaddress.ip_address(host)
         return None
@@ -136,9 +138,25 @@ def _normalized_host(raw_url: str) -> str | None:
 
 
 def _find_url_records(text: str) -> list[tuple[str, str, int, int]]:
-    """Return ``(raw_url, host, line_no, offset)`` using 1-based physical ``\\n`` lines."""
+    """Return ``(raw_url, host, line_no, offset)`` using 1-based physical ``\\n`` lines.
+
+    SG-029, SG-030 and the domain list each ask for the records of the same text, so
+    the records of the last text are kept and a copy is returned.
+    """
     if "://" not in text:
         return []
+    cached = _LAST_URL_RECORDS[0]
+    if cached is not None and cached[0] == text:
+        return list(cached[1])
+    records = _scan_url_records(text)
+    _LAST_URL_RECORDS[0] = (text, tuple(records))
+    return records
+
+
+_LAST_URL_RECORDS: list[tuple[str, tuple[tuple[str, str, int, int], ...]] | None] = [None]
+
+
+def _scan_url_records(text: str) -> list[tuple[str, str, int, int]]:
     records: list[tuple[str, str, int, int]] = []
     offset_base = 0
     for line_no, line in enumerate(text.split("\n"), start=1):

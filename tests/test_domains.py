@@ -555,6 +555,7 @@ def test_lock_does_not_persist_domains_from_out_of_root_symlink(tmp_path, monkey
         "http://xn--githb-abc.example " * 40_000,
         "".join(f"https://github-{i}.example/ " for i in range(40_000)),
     ],
+    ids=["same-host", "punycode", "distinct-hosts"],
 )
 def test_brand_lookalike_scan_is_fast_on_many_urls(text):
     # The scanner asks SG-030 for its snippets, its lines and their offsets: all three
@@ -564,9 +565,10 @@ def test_brand_lookalike_scan_is_fast_on_many_urls(text):
     from skillshield import domains
     from skillshield.rules import RULE_BRAND_LOOKALIKE_DOMAIN
 
-    cache = getattr(domains, "_LAST_BRAND_MATCHES", None)
-    if cache is not None:
-        cache[0] = None  # time a cold scan, not a cached one
+    for name in ("_LAST_BRAND_MATCHES", "_LAST_URL_RECORDS"):
+        cache = getattr(domains, name, None)
+        if cache is not None:
+            cache[0] = None  # time a cold scan, not a cached one
     start = time.perf_counter()
     RULE_BRAND_LOOKALIKE_DOMAIN.match(text)
     RULE_BRAND_LOOKALIKE_DOMAIN.line_fn(text)
