@@ -3902,8 +3902,38 @@ def _is_invisible_format(ch: str) -> bool:
     return unicodedata.category(ch) == "Cf"
 
 
+def _is_emoji_neighbour(ch: str) -> bool:
+    """A pictograph, a variation selector or a skin-tone modifier: what an emoji
+    sequence joined by U+200D (👨‍💻) is made of."""
+    cp = ord(ch)
+    return (
+        unicodedata.category(ch) in ("So", "Sk")
+        or 0xFE00 <= cp <= 0xFE0F
+        or 0x1F3FB <= cp <= 0x1F3FF
+    )
+
+
+def _is_ordinary_invisible(line: str, index: int) -> bool:
+    """Whether the invisible character at ``index`` sits where documents use one.
+
+    A zero-width joiner inside an emoji sequence, a byte-order mark at the start of a
+    line, and a zero-width character that keeps a Markdown code fence (```) from
+    closing are ordinary. Splitting a word ("Ig\u200bnore") is not.
+    """
+    ch = line[index]
+    if ch == "\ufeff" and index == 0:
+        return True
+    if ch in ("\u200d", "\u200c"):
+        before = line[index - 1] if index else ""
+        after = line[index + 1] if index + 1 < len(line) else ""
+        if (before and _is_emoji_neighbour(before)) or (after and _is_emoji_neighbour(after)):
+            return True
+    return line.startswith(("```", "~~~"), index + 1)
+
+
 def _invisible_format_hits(text: str) -> list[tuple[int, str]]:
-    """The line and generated snippet for each line carrying invisible Cf format characters."""
+    """The line and generated snippet for each line carrying invisible Cf format characters
+    where documents do not ordinarily use them."""
     matches: list[tuple[int, str]] = []
     if text.isascii():
         return matches
@@ -3912,10 +3942,15 @@ def _invisible_format_hits(text: str) -> list[tuple[int, str]]:
         return matches
     for lineno, raw_line in enumerate(text.split("\n"), start=1):
         line = raw_line.strip()
-        positions = [(line.index(ch), ch) for ch in invisible if ch in line]
+        if not any(ch in line for ch in invisible):
+            continue
+        positions = [
+            (index, ch)
+            for index, ch in enumerate(line)
+            if ch in invisible and not _is_ordinary_invisible(line, index)
+        ]
         if not positions:
             continue
-        positions.sort()
         first = positions[0][0]
         start = max(0, first - 60)
         window = line[start : start + 100]
@@ -3926,7 +3961,8 @@ def _invisible_format_hits(text: str) -> list[tuple[int, str]]:
         if start:
             shown = "..." + shown
         names = ", ".join(
-            f"U+{ord(ch):04X} {unicodedata.name(ch, 'FORMAT CHARACTER')}" for _, ch in positions
+            f"U+{ord(ch):04X} {unicodedata.name(ch, 'FORMAT CHARACTER')}"
+            for ch in dict.fromkeys(ch for _, ch in positions)
         )
         matches.append((lineno, f"{shown} [line {lineno}: {names}]"))
     return matches

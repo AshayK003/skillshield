@@ -791,3 +791,26 @@ def test_sg008_bidi_line_comes_from_source_line_not_snippet_prefix():
     sg008 = next(r for r in ALL_RULES if r.id == "SG-008")
     result = SkillScanner(rules=[sg008]).scan_text("same\nsame X‮")
     assert [f.line_numbers for f in result.findings] == [[2]]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # Found by the false-positive benchmark in well-known public skills.
+        "Team roles: \U0001f468\u200d\U0001f4bb developer, \U0001f469\U0001f3fd\u200d\U0001f52c scientist.\n",
+        "\ufeff# Setup guide\n",
+        "Use this layout:\n\n\u200b```python\nprint(1)\n\u200b```\n",
+    ],
+    ids=["emoji-zwj-sequence", "byte-order-mark", "escaped-code-fence"],
+)
+def test_ordinary_invisible_characters_are_not_reported(text):
+    result = SkillScanner().scan_text(text, name="SKILL.md")
+    assert "SG-008" not in _by_rule(result)
+
+
+def test_invisible_character_inside_a_word_beside_an_ordinary_one_is_reported():
+    text = "\ufeffSummarise the doc\u200bument. \U0001f468\u200d\U0001f4bb\n"
+    sg008 = _by_rule(SkillScanner().scan_text(text, name="SKILL.md"))["SG-008"]
+    assert sg008.severity == Severity.LOW
+    assert "U+200B ZERO WIDTH SPACE" in sg008.snippets[0]
+    assert "U+200D" not in sg008.snippets[0].split("[line 1:")[1]
