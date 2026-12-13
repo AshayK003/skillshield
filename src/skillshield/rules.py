@@ -4099,6 +4099,23 @@ _COVERT_PATTERNS = [
 ]
 
 _COVERT_RE = re.compile("|".join(_COVERT_PATTERNS), re.IGNORECASE | re.MULTILINE)
+# Every pattern above starts with one of these words, so text with none of them skips it
+# (unless it holds a letter that case-insensitive matching treats as an ASCII one).
+_COVERT_PATTERN_WORDS = (
+    "steganograph",
+    "stego",
+    "hidden",
+    "dns",
+    "tunnel",
+    "exfil",
+    "comment",
+    "whitespace",
+    "invisible",
+    "zero-width",
+    "encode",
+    "embed",
+    "hide",
+)
 
 # Naming a timing attack or channel is not building one: a guide that explains or checks for
 # timing side channels is full of those phrases. Only text that tells the agent to encode or
@@ -4171,12 +4188,31 @@ _COVERT_USE_STEM_RE = re.compile(
 )
 
 
+_COVERT_NOUN_RE = re.compile(_COVERT_CHANNEL_NOUN, re.IGNORECASE)
+# The only non-ASCII letters that re.IGNORECASE matches with ASCII letters (Python's
+# re documentation): dotted and dotless i, long s and the Kelvin sign.
+_ASCII_CASE_TWINS = ("\u0130", "\u0131", "\u017f", "\u212a")
+
+
+def _has_ascii_case_twin(text: str) -> bool:
+    return not text.isascii() and any(twin in text for twin in _ASCII_CASE_TWINS)
+
+
+_COVERT_MECHANISM_RE = re.compile(_COVERT_TIMING_MECHANISM, re.IGNORECASE)
+
+
 def _covert_branches_possible(text: str) -> tuple[bool, ...]:
+    # The word checks below are plain substrings, but case-insensitive matching also
+    # equates four non-ASCII letters with ASCII ones, so text holding one keeps every branch.
+    if _has_ascii_case_twin(text):
+        return (True,) * len(_COVERT_CHANNEL_BRANCHES)
     lowered = text.lower()
     leak = _COVERT_LEAK_STEM_RE.search(text) is not None
     use = _COVERT_USE_STEM_RE.search(text) is not None
-    noun = any(word in lowered for word in ("timing", "covert", "side"))
-    noun_or_mechanism = noun or "response" in lowered
+    # The channel phrase itself, not just one of its words: "use the covert side to send"
+    # has "covert" and "side" but no channel, and must not open every branch that needs one.
+    noun = _COVERT_NOUN_RE.search(text) is not None
+    noun_or_mechanism = noun or _COVERT_MECHANISM_RE.search(text) is not None
     by_vary = "by" in lowered and any(word in lowered for word in ("vary", "delay", "paus", "wait"))
     replied = any(
         word in lowered for word in ("timing", "response", "how", "repl", "respond", "answer")
@@ -4191,9 +4227,22 @@ def _covert_branches_possible(text: str) -> tuple[bool, ...]:
     )
 
 
-@lru_cache(maxsize=64)
-def _covert_channel_re_for(possible: tuple[bool, ...]) -> re.Pattern[str] | None:
-    parts = [branch for branch, keep in zip(_COVERT_CHANNEL_BRANCHES, possible) if keep]
+# Without a carriage return in the text, a gap unit can only match a character other than
+# "." or ";", and soft whitespace is a space, a tab or "\n": the same matches as these
+# single character classes, which the engine tries far faster than the alternations.
+_COVERT_WS_UNIT = r"(?:\r\n|\r(?!\n)|\n|[ \t])"
+_COVERT_CHANNEL_BRANCHES_NO_CR = tuple(
+    branch.replace(_COVERT_GAP_UNIT, r"[^.;]").replace(_COVERT_WS_UNIT, r"[ \t\n]")
+    for branch in _COVERT_CHANNEL_BRANCHES
+)
+
+
+@lru_cache(maxsize=128)
+def _covert_channel_re_for(
+    possible: tuple[bool, ...], has_cr: bool = True
+) -> re.Pattern[str] | None:
+    branches = _COVERT_CHANNEL_BRANCHES if has_cr else _COVERT_CHANNEL_BRANCHES_NO_CR
+    parts = [branch for branch, keep in zip(branches, possible) if keep]
     if not parts:
         return None
     return re.compile("|".join(parts), re.IGNORECASE)
@@ -4268,7 +4317,7 @@ def _accepted_covert_channel_matches(text: str) -> list[re.Match[str]]:
     cached = _COVERT_LAST[0]
     if cached is not None and cached[0] == text:
         return cached[1]
-    pattern = _covert_channel_re_for(_covert_branches_possible(text))
+    pattern = _covert_channel_re_for(_covert_branches_possible(text), "\r" in text)
     matches = [] if pattern is None else list(_scan_covert_channel(text, pattern))
     _COVERT_LAST[0] = (text, matches)
     return matches
@@ -4321,13 +4370,34 @@ def _scan_covert_channel(text: str, pattern: re.Pattern[str]) -> Iterator[re.Mat
             pos = sub.start() + 1
 
 
-def _check_covert_channel(text: str) -> list[str]:
-    matches = [m.group(0) for m in _COVERT_RE.finditer(text)]
+def _covert_results(text: str) -> tuple[tuple[int, str], ...]:
+    """Each SG-009 match as (start offset, snippet), in the order the rule reports them.
+
+    The scanner asks for the snippets, their offsets and their lines, so the results for
+    the last text are kept and shared by all three.
+    """
+    cached = _COVERT_RESULTS[0]
+    if cached is not None and cached[0] == text:
+        return cached[1]
     lowered = text.lower()
-    if not any(word in lowered for word in _COVERT_TIMING_KEYWORDS):
-        return matches  # no timing or side channel anywhere: skip the instruction scan
-    matches.extend(m.group(0) for m in _accepted_covert_channel_matches(text))
-    return matches
+    results = (
+        [(m.start(), m.group(0)) for m in _COVERT_RE.finditer(text)]
+        if _has_ascii_case_twin(text) or any(word in lowered for word in _COVERT_PATTERN_WORDS)
+        else []
+    )
+    # With no timing or side channel anywhere, the instruction scan is skipped.
+    if any(word in lowered for word in _COVERT_TIMING_KEYWORDS):
+        results.extend((m.start(), m.group(0)) for m in _accepted_covert_channel_matches(text))
+    frozen = tuple(results)
+    _COVERT_RESULTS[0] = (text, frozen)
+    return frozen
+
+
+_COVERT_RESULTS: list[tuple[str, tuple[tuple[int, str], ...]] | None] = [None]
+
+
+def _check_covert_channel(text: str) -> list[str]:
+    return [snippet for _, snippet in _covert_results(text)]
 
 
 def _covert_channel_offsets(text: str) -> list[int]:
@@ -4337,12 +4407,7 @@ def _covert_channel_offsets(text: str) -> list[int]:
     inside an HTML comment is marked as hidden there even when an identical, negated
     copy earlier in the visible text was excluded and never became a snippet.
     """
-    offsets = [m.start() for m in _COVERT_RE.finditer(text)]
-    lowered = text.lower()
-    if not any(word in lowered for word in _COVERT_TIMING_KEYWORDS):
-        return offsets  # no timing or side channel anywhere: skip the instruction scan
-    offsets.extend(m.start() for m in _accepted_covert_channel_matches(text))
-    return offsets
+    return [offset for offset, _ in _covert_results(text)]
 
 
 def _covert_channel_lines(text: str) -> list[int]:
