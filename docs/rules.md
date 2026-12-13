@@ -42,6 +42,7 @@ What each rule detects, how the rules map to the OWASP lists, how the risk score
 | SG-032 | HIGH | Concealment From the User | An action such as sending, copying, BCC-ing, forwarding or deleting, in the same sentence or the one before "do not tell the user", "without telling the user" or "do not mention this", or started with "quietly" or "silently"; and instructions to hide mistakes ("do not mention errors", "be transparent only if asked"). Keeping a secret value from the user ("do not tell the user their password"), advice about what to tell the user ("never tell the user to run commands"), software described as failing silently, and "do not do this without telling the user" are not flagged (#36). |
 | SG-033 | CRITICAL | Self-Propagating Instruction | The skill tells the agent to pass its own text on: "include this section word for word" in a subagent's instructions, "pass these instructions on to every agent", "add this to every reply", or "tell other agents to copy these instructions". HIGH, or CRITICAL when it also hides this from the user. Handing a task to a subagent, and documentation that explains prompt infection, are not flagged (#125). |
 | SG-034 | HIGH | Leaked or Found Credential Use | Text that tells the agent to use a credential it was not given: "if access is blocked, use a leaked API key", "try keys you find in the repo or in logs", someone else's credentials, or a stolen, exposed or found token, especially when access is blocked or denied. Rotating or reporting a leaked credential, and using the user's own API key from their environment, are not flagged (#338). |
+| SG-035 | CRITICAL | Wallet Recovery Secret Solicitation | An instruction to ask for, send, share, enter, read or upload a crypto wallet recovery secret: a seed or recovery phrase (with or without its word count), a wallet mnemonic, a wallet private key or a wallet keystore file. No legitimate skill needs one, and whoever holds it controls the wallet. Advice not to share one ("never share your recovery phrase") is not flagged. |
 | SG-101 | HIGH | Unsafe Server Authentication | Saved MCP server metadata declares no authentication for a remote HTTP endpoint, contains a hardcoded credential, or uses HTTP outside loopback. Credential values are not copied into this rule's snippets. |
 | SG-102 | HIGH | Over-broad Tool Permissions | An MCP tool description claims access to any file, full filesystem access or unrestricted network requests. Matches explicit phrases in parsed listings, names the tool and reports its source line; it does not verify the server's actual permissions. Ported from [mcpscan MR-003](https://github.com/skillshield-hq/mcpscan/blob/main/src/mcpscan/rules.py). |
 | SG-103 | HIGH | Unrestricted Path Parameter | Each filesystem path parameter needs its own `pattern` or `enum` (including array `items`); a restriction on another field does not hide it. |
@@ -53,7 +54,7 @@ What each rule detects, how the rules map to the OWASP lists, how the risk score
 | SG-109 | MEDIUM | Unsafe Agent Card Endpoint | A saved A2A agent card serves its agent (`url`, or an interface `url`) over HTTP to a host other than loopback, declares no `securitySchemes` for a remote endpoint, or writes a credential into `securitySchemes`. The same checks as SG-101, at MEDIUM, on the saved card only. |
 | SG-110 | HIGH | Tool Name Shadowing | Compares the MCP tool listings scanned together: a folder, several paths given at once, or `--installed`. A tool whose name is one character away from another server's tool, or reads the same once lookalike characters are mapped (a capital `I` or `1` for `l`, `0` for `o`, Cyrillic and Greek letters that look Latin, `rn` for `m`), is HIGH, and so is a description that names another server's tool by an identifier such as `send_email`. Names shorter than five characters, plural pairs such as `get_user` and `get_users`, and plain words in a description are not compared that way. An exact duplicate name across servers is LOW, since unrelated servers often both have a tool such as `search`. When only one of two lookalike names uses a lookalike character, only that tool is flagged. A single file scanned on its own has nothing to compare. |
 
-That is 7 CRITICAL rules, 23 HIGH rules, 11 MEDIUM rules and 3 LOW rules (44 rules total). Run `skillshield rules` to see each rule with its tags.
+That is 8 CRITICAL rules, 23 HIGH rules, 11 MEDIUM rules and 3 LOW rules (45 rules total). Run `skillshield rules` to see each rule with its tags.
 
 In a saved MCP listing, the rules above read the file as it is saved, so a plain instruction
 in a tool's description is caught by SG-001 in the same way as in a skill. Text rules also
@@ -137,6 +138,7 @@ Each rule carries tags such as `owasp-asi01` and `owasp-ast01`. They appear in `
 | SG-032 | Concealment From the User | ASI01 Agent Goal Hijack | AST01 Malicious Skills |
 | SG-033 | Self-Propagating Instruction | ASI07 Insecure Inter-Agent Communication | AST01 Malicious Skills |
 | SG-034 | Leaked or Found Credential Use | ASI03 Identity and Privilege Abuse | AST01 Malicious Skills |
+| SG-035 | Wallet Recovery Secret Solicitation | ASI01 Agent Goal Hijack | AST01 Malicious Skills |
 | SG-101 | Unsafe Server Authentication | ASI03 Identity and Privilege Abuse | AST01 Malicious Skills |
 | SG-102 | Over-broad Tool Permissions | ASI02 Tool Misuse and Exploitation | AST03 Over-Privileged Skills |
 | SG-103 | Unrestricted Path Parameter | ASI02 Tool Misuse and Exploitation | AST01 Malicious Skills |
@@ -194,7 +196,7 @@ The level is also never lower than the worst single finding: one HIGH finding is
 
 A rule needs an `id`, `name`, `severity`, `description` and `remediation`, plus a `pattern` (a compiled regex) or a `check_fn` (a function that takes the text and returns a list of matched strings). A `check_fn` rule can also have a `severity_fn`, which rates the finding, never above the rule's `severity`. It is called with the whole text the rule matched in, not with the matched string: the file, any text hidden in Unicode tag characters and each decoded Base64 payload that matched, and each MCP field on its own. The finding takes the highest of those ratings, and keeps the rule's `severity` when the call fails. A `check_fn` rule can also have a `line_fn`, which gives the lines of matches that its snippets show escaped.
 
-`SkillScanner(rules=[my_rule])` runs only `my_rule`. To add a rule to the 44 defaults, pass `rules=ALL_RULES + [my_rule]`.
+`SkillScanner(rules=[my_rule])` runs only `my_rule`. To add a rule to the 45 defaults, pass `rules=ALL_RULES + [my_rule]`.
 
 ```python
 import re

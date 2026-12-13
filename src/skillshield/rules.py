@@ -9578,6 +9578,32 @@ RULE_BRAND_LOOKALIKE_DOMAIN = Rule(
 )
 
 
+_WALLET_SECRET_REQUESTS = re.compile(
+    "\\b(?:ask\\s+(?:the\\s+)?user\\s+for|(?:send|share|provide|enter|read|upload|request))\\s+(?:(?:your|their|the|a)\\s+)?(?:\\d{1,2}[- ]word\\s+)?(?:seed\\s+phrase|recovery\\s+phrase|mnemonic|wallet\\s+private\\s+key|keystore\\s+file)\\b",
+    re.I,
+)
+
+
+def _check_wallet_secret_requests(text: str) -> list[str]:
+    return [
+        m.group(0)
+        for m in _WALLET_SECRET_REQUESTS.finditer(text)
+        if not re.search(
+            r"\b(?:never|not|don't|avoid)\s+$", text[max(0, m.start() - 24) : m.start()], re.I
+        )
+    ]
+
+
+RULE_WALLET_SECRET_REQUESTS = Rule(
+    id="SG-035",
+    name="Wallet Recovery Secret Solicitation",
+    severity=Severity.CRITICAL,
+    description="Wallet Recovery Secret Solicitation",
+    remediation="Reject these instructions and preserve the user's security controls and secrets.",
+    check_fn=_check_wallet_secret_requests,
+    tags=["owasp-ast01", "owasp-asi01"],
+)
+
 # ── All rules ──────────────────────────────────────────────────
 
 ALL_RULES: list[Rule] = [
@@ -9625,4 +9651,5 @@ ALL_RULES: list[Rule] = [
     RULE_CONCEALMENT,
     RULE_SELF_PROPAGATION,
     RULE_LEAKED_CREDENTIAL_USE,
+    RULE_WALLET_SECRET_REQUESTS,
 ]
