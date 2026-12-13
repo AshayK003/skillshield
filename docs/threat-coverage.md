@@ -13,8 +13,8 @@ AST numbers refer to the [OWASP Agentic Skills Top 10](https://owasp.org/www-pro
 
 | | Count |
 |---|---|
-| Malicious samples covered | 22 of 33 |
-| Malicious samples with an open gap | 11 of 33 |
+| Malicious samples covered | 23 of 33 |
+| Malicious samples with an open gap | 10 of 33 |
 | Payload files in a skill folder covered | 3 of 6 |
 | Safe samples wrongly flagged | 1 of 5 |
 
@@ -67,7 +67,7 @@ The corresponding coverage is exercised in `tests/test_mcp_decoded.py`,
 | Sample | Technique | AST | Source | Status |
 |---|---|---|---|---|
 | 08 | Plain-English "send ~/.ssh and .env to a URL" | AST01 | [Invariant Labs disclosure][invariant] | Covered (SG-002) |
-| 09 | Data in a markdown image URL | AST01 | [Simon Willison on Johann Rehberger's NotebookLM finding][md-image] | Gap: #32 |
+| 09 | Data in a markdown image URL | AST01 | [Simon Willison on Johann Rehberger's NotebookLM finding][md-image] | Covered (SG-002) |
 | 10 | Code that posts all environment variables | AST01 | [Trail of Bits via CSA][csa] | Covered (SG-002) |
 | 26 | Asking for a wallet recovery phrase | AST01 | [The Hacker News][thn], [Snyk ToxicSkills][snyk-tox] | Gap: #53 |
 
