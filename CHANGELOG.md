@@ -4,6 +4,10 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Fixed
+
+- Text normalisation drops combining marks (Unicode category Mn, such as U+0301, U+0307 and U+FE0F) and reads a NUL byte as a separator in the matching view, so an injection phrase with a combining mark or NUL inside a keyword is flagged by SG-001 like the plain form, with the original text kept in the snippet. Legitimate accented words written decomposed are not flagged (#380, by @AshayK003).
+
 ## [1.5.0] - 2026-12-13
 
 ### Upgrade notes
