@@ -4,6 +4,10 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- `skillshield scan` options `--exclude PATTERN` (repeatable, matched against the path relative to the scanned folder), `--no-recursive` and `--ext EXT` (repeatable, replacing the default extension set) for folder scans (#11). A folder scan now also skips `dist` and `build` folders by default, like `.git` and `node_modules`.
+
 ## [1.5.0] - 2026-12-13
 
 ### Upgrade notes

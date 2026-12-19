@@ -396,6 +396,21 @@ def _emit_single(results, args, source: str | None = None) -> int:
     return decide(results, [], FAIL_ON[getattr(args, "fail_on", "high")])
 
 
+def _directory_scan_options(args) -> dict:
+    """The scan_directory options the scan flags name, for a folder target."""
+    exts = getattr(args, "ext", None)
+    extensions = None
+    if exts:
+        extensions = {
+            "." + ext.strip().lower().lstrip(".") for ext in exts if ext.strip().lstrip(".")
+        } or None
+    return {
+        "extensions": extensions,
+        "recursive": not getattr(args, "no_recursive", False),
+        "exclude": getattr(args, "exclude", None) or None,
+    }
+
+
 def cmd_scan(args) -> int:
     from skillshield import SkillScanner
     from skillshield.rules import Severity
@@ -458,7 +473,11 @@ def cmd_scan(args) -> int:
                         + "\n"
                     )
                 if dl.scan_dir.is_dir():
-                    return _emit_batch(scanner.scan_directory(dl.scan_dir), args, source)
+                    return _emit_batch(
+                        scanner.scan_directory(dl.scan_dir, **_directory_scan_options(args)),
+                        args,
+                        source,
+                    )
                 return _emit_single([scanner.scan_file(dl.scan_dir)], args, source)
         except DownloadError as exc:
             print(f"Error: {exc}")
@@ -474,7 +493,7 @@ def cmd_scan(args) -> int:
         ignore = _load_ignore(args)
         if isinstance(ignore, int):
             return ignore
-        report = scanner.scan_directory(target)
+        report = scanner.scan_directory(target, **_directory_scan_options(args))
         if ignore is not None:
             for r in report.results:
                 ignore.apply(r, Path(target) / r.skill_name)
@@ -530,7 +549,7 @@ def _scan_many(targets: list[str], scanner, args) -> int:
     for target in targets:
         path = Path(target)
         if path.is_dir():
-            report = scanner.scan_directory(path)
+            report = scanner.scan_directory(path, **_directory_scan_options(args))
             for result in report.results:
                 full = path / result.skill_name
                 result.skill_name = str(full)
@@ -820,6 +839,27 @@ Examples:
         help="Scan skill folders already installed for common coding agents",
     )
     p_scan.add_argument("--format", choices=["text", "json", "sarif"], default="text")
+    p_scan.add_argument(
+        "--exclude",
+        action="append",
+        default=None,
+        metavar="PATTERN",
+        help="Skip paths matching PATTERN relative to the scanned folder, "
+        "such as examples/* (repeatable)",
+    )
+    p_scan.add_argument(
+        "--no-recursive",
+        action="store_true",
+        help="Scan only the top folder, not subfolders",
+    )
+    p_scan.add_argument(
+        "--ext",
+        action="append",
+        default=None,
+        metavar="EXT",
+        help="Only scan files with this extension, replacing the default set, "
+        "such as md (repeatable)",
+    )
     p_scan.add_argument(
         "--fail-on",
         choices=list(FAIL_ON),
