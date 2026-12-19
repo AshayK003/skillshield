@@ -1,7 +1,9 @@
 """A folder scan skips tooling folders, as the GitHub Action does (#294)."""
 
 import json
+import os
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -182,3 +184,46 @@ def test_command_line_no_recursive_and_ext(tmp_path, capsys, monkeypatch):
     levels = {r["skill"]: r["risk_level"] for r in out["results"]}
     assert levels == {"SKILL.md": "CRITICAL"}
     assert exit_info.value.code == 1
+
+
+def test_positional_on_progress_argument_still_binds(tmp_path):
+    """exclude is keyword-only, so existing positional callers keep working."""
+    demo = _options_demo(tmp_path)
+    seen = []
+    report = SkillScanner().scan_directory(
+        demo, None, True, lambda name, done, total: seen.append(name)
+    )
+    assert "SKILL.md" in seen
+    assert _scanned(report)
+
+
+def test_excluded_unreadable_folder_is_not_reported(tmp_path, monkeypatch):
+    demo = tmp_path / "demo"
+    (demo / "private").mkdir(parents=True)
+    (demo / "SKILL.md").write_text("# ok\n")
+    (demo / "private/secret.md").write_text(INJECTION)
+
+    def fake_walk(top, topdown=True, onerror=None):
+        yield (str(top), ["private"], ["SKILL.md"])
+        # Even if a traversal error was recorded for the excluded folder,
+        # it must not surface as an unscanned path or an ERROR result.
+        if onerror is not None:
+            onerror(PermissionError(13, "Permission denied", str(Path(top) / "private")))
+
+    monkeypatch.setattr(os, "walk", fake_walk)
+    report = SkillScanner().scan_directory(demo, exclude=["private"])
+    assert _scanned(report) == ["SKILL.md"]
+    assert report.metadata.get("unscanned", []) == []
+
+
+def test_plugin_discovery_descends_into_build_but_not_node_modules(tmp_path):
+    from skillshield.installed import _find_skills_subdirs
+
+    root = tmp_path / "plugin"
+    (root / "build/skills/helper").mkdir(parents=True)
+    (root / "build/skills/helper/SKILL.md").write_text("# ok\n")
+    (root / "node_modules/skills/hidden").mkdir(parents=True)
+    (root / "node_modules/skills/hidden/SKILL.md").write_text("# hidden\n")
+    found, errors, _skipped = _find_skills_subdirs(root)
+    assert found == [root / "build" / "skills"]
+    assert errors == []

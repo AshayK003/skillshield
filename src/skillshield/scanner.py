@@ -1737,8 +1737,9 @@ class SkillScanner:
         directory: str | Path,
         extensions: set[str] | None = None,
         recursive: bool = True,
-        exclude: Iterable[str] | None = None,
         on_progress: Callable[[str, int, int], None] | None = None,
+        *,
+        exclude: Iterable[str] | None = None,
     ) -> BatchScanReport:
         """
         Scan all skill files in a directory.
@@ -1756,6 +1757,7 @@ class SkillScanner:
         """
         exts = extensions or SKILL_EXTENSIONS
         base = Path(directory)
+        patterns = list(exclude) if exclude else []
         walk_errors: list[tuple[Path, OSError]] = []
 
         def record_walk_error(error: OSError) -> None:
@@ -1763,7 +1765,15 @@ class SkillScanner:
             walk_errors.append((Path(error.filename) if error.filename else base, error))
 
         all_files: list[Path] = []
-        for root, _directories, filenames in os.walk(base, topdown=True, onerror=record_walk_error):
+        for root, directories, filenames in os.walk(base, topdown=True, onerror=record_walk_error):
+            # Paths the user asked to leave out are pruned before descending, so
+            # an unreadable excluded folder is never entered or reported.
+            if patterns:
+                directories[:] = [
+                    name
+                    for name in directories
+                    if not _matches_exclude(Path(root, name), base, patterns)
+                ]
             # Regular files only, symlinks to one included: a named pipe or device in a
             # skill folder would block the scan when opened.
             all_files.extend(
@@ -1774,12 +1784,8 @@ class SkillScanner:
         all_files.sort()
         # Paths the user asked to leave out are not read, and not reported as
         # unscanned either: leaving them out was the request.
-        if exclude:
-            patterns = list(exclude)
-            if patterns:
-                all_files = [
-                    path for path in all_files if not _matches_exclude(path, base, patterns)
-                ]
+        if patterns:
+            all_files = [path for path in all_files if not _matches_exclude(path, base, patterns)]
         # Tooling folders (.git, node_modules, a real venv...) are skipped, as in
         # the GitHub Action, and each is listed once under unscanned rather than
         # every file in it. Compiled Python inside them is still collected below.
@@ -1842,6 +1848,12 @@ class SkillScanner:
             results.append(self._scan_compiled_file(path, base))
 
         for path, error in walk_errors:
+            if patterns:
+                try:
+                    if _matches_exclude(path, base, patterns):
+                        continue
+                except ValueError:
+                    pass
             try:
                 name = path.relative_to(base).as_posix()
             except ValueError:
