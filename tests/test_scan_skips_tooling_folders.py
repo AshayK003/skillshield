@@ -227,3 +227,28 @@ def test_plugin_discovery_descends_into_build_but_not_node_modules(tmp_path):
     found, errors, _skipped = _find_skills_subdirs(root)
     assert found == [root / "build" / "skills"]
     assert errors == []
+
+
+@pytest.mark.parametrize(
+    "extra", [["--exclude", "examples/*"], ["--no-recursive"]], ids=["exclude", "no-recursive"]
+)
+def test_installed_rejects_folder_only_options(extra, capsys, monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["skillshield", "scan", "--installed", *extra])
+    with pytest.raises(SystemExit) as exit_info:
+        main()
+    assert exit_info.value.code == 2
+    assert "--installed" in capsys.readouterr().err
+
+
+def test_installed_passes_ext_to_installed_scan(monkeypatch):
+    captured = {}
+
+    def fake_scan_installed(scanner=None, extensions=None):
+        captured["extensions"] = extensions
+        raise RuntimeError("captured")
+
+    monkeypatch.setattr("skillshield.installed.scan_installed", fake_scan_installed)
+    monkeypatch.setattr(sys, "argv", ["skillshield", "scan", "--installed", "--ext", "md"])
+    with pytest.raises(RuntimeError, match="captured"):
+        main()
+    assert captured["extensions"] == {".md"}

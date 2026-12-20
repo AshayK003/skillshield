@@ -32,7 +32,7 @@ Options for `skillshield scan`:
 | `--show-accepted` | | off | List each accepted finding with its reason. |
 | `--exclude` | a path pattern | none | Skip paths matching the pattern, matched against the path relative to the scanned folder, such as `examples/*`. Repeatable. Skipped paths are not scanned and not listed as unscanned. |
 | `--no-recursive` | | off | Scan only the top folder, not subfolders. |
-| `--ext` | an extension such as `md` | default set | Only scan files with the given extensions, replacing the default set for other files. Repeatable; a leading `.` is optional. Recognised agent rule files, JSONL tool listings and compiled Python are still read, as they are with the default set. |
+| `--ext` | an extension such as `md` | default set | Only scan files with the given extensions, replacing the default set for other files. Repeatable; a leading `.` is optional. Recognised agent rule files, JSONL tool listings recognised from their first 64 KiB during folder selection, and compiled Python are still read, as they are with the default set. With `--installed`, `--ext` is passed to the installed scan; `--exclude` and `--no-recursive` are folder-only options. |
 
 `skillshield check` uses all rules and always shows matched snippets.
 

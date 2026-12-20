@@ -446,7 +446,13 @@ def cmd_scan(args) -> int:
     if installed:
         from skillshield.installed import scan_installed
 
-        return _emit_installed(scan_installed(scanner=scanner), args)
+        return _emit_installed(
+            scan_installed(
+                scanner=scanner,
+                extensions=_directory_scan_options(args)["extensions"],
+            ),
+            args,
+        )
 
     more = getattr(args, "more_targets", None) or []
     if more:
@@ -859,7 +865,8 @@ Examples:
         metavar="EXT",
         help="Only scan files with this extension, replacing the default set, "
         "such as md (repeatable); recognised rule files, JSONL tool "
-        "listings and compiled files are still read",
+        "listings recognised from their first 64 KiB, and compiled "
+        "Python files are still read",
     )
     p_scan.add_argument(
         "--fail-on",
@@ -969,6 +976,8 @@ Examples:
     if args.command == "scan":
         if args.installed and args.target is not None:
             p_scan.error("cannot use --installed together with a target path")
+        if args.installed and (args.exclude or args.no_recursive):
+            p_scan.error("--exclude and --no-recursive apply to folder scans, not --installed")
         if not args.installed and args.target is None:
             p_scan.error("a target path or --installed is required")
     result = args.func(args)
