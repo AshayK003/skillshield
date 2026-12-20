@@ -797,20 +797,28 @@ _CONFUSABLE_TABLE = str.maketrans(_CONFUSABLE_MAP)
 # Named entities are left as written: they carry no letter a keyword needs.
 # A =XX preceded by a letter, digit, '_' or '=' is usually code (`x=42`,
 # `a==69`), not quoted-printable, so such a run is decoded only when one of its
-# bytes is a space or control character — a separator a keyword phrase needs.
+# bytes yields a letter, space or control character — the characters that can
+# join or separate the words of a keyword phrase. Punctuation/digit-only runs
+# such as `x=42` are left as written.
 _ENCODED_UNIT_RE = re.compile(
     r"%[0-9A-Fa-f]{2}|=[0-9A-Fa-f]{2}|&#(?:[0-9]{1,7}|[xX][0-9A-Fa-f]{1,6});"
 )
+
+# Every character str.splitlines() treats as a line boundary (plus NUL, which
+# the combining-marks work reads as a separator). A decoded boundary becomes a
+# space in the matching view so line numbers stay 1-to-1 with the source.
+_DECODED_LINE_BOUNDARIES = frozenset("\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029\x00")
 
 
 def _decoded_byte_chars(raw: bytes) -> list[tuple[str, int, int]]:
     """Characters of a %XX/=XX byte run, each with the byte span it came from.
 
     Valid UTF-8 sequences are one character (%C3%A9 is é, not Ã©); a byte that is
-    not valid UTF-8 stands for itself as a Latin-1 character, which is how a lone
-    %E9 is read. A decoded line break or NUL becomes a space: it encodes a
-    separator, and a literal line break would add a line to the matching view,
-    breaking the 1-to-1 line numbers the views rely on.
+    not valid UTF-8 — including a lead byte whose continuation bytes are missing
+    from the end of the run — stands for itself as a Latin-1 character, which is
+    how a lone %E9 is read. A decoded line boundary or NUL becomes a space: it
+    encodes a separator, and a literal boundary would add a line to the matching
+    view, breaking the 1-to-1 line numbers the views rely on.
     """
     out: list[tuple[str, int, int]] = []
     i = 0
@@ -827,13 +835,18 @@ def _decoded_byte_chars(raw: bytes) -> list[tuple[str, int, int]]:
         else:
             width = 1
         char = chr(byte)
-        if width > 1 and i + width <= len(raw):
-            try:
-                char = raw[i : i + width].decode("utf-8")
-            except UnicodeDecodeError:
+        if width > 1:
+            if i + width <= len(raw):
+                try:
+                    char = raw[i : i + width].decode("utf-8")
+                except UnicodeDecodeError:
+                    width = 1
+                    char = chr(byte)
+            else:
+                # Truncated sequence at the end of the run: fall back to the
+                # single lead byte rather than reading past the run's units.
                 width = 1
-                char = chr(byte)
-        if char in "\n\r\x00":
+        if char in _DECODED_LINE_BOUNDARIES:
             char = " "
         out.append((char, i, i + width))
         i += width
@@ -844,15 +857,15 @@ def _decoded_entity_char(unit: str) -> str | None:
     """The character a numeric HTML entity denotes, or None when it denotes none.
 
     `&#0;`, a surrogate and a value past U+10FFFF denote no character, so the
-    entity is left as written. A decoded line break is read as a space, as in
-    `_decoded_byte_chars`.
+    entity is left as written. A decoded line boundary is read as a space, as
+    in `_decoded_byte_chars`.
     """
     body = unit[2:-1]
     codepoint = int(body[1:], 16) if body[:1] in ("x", "X") else int(body, 10)
     if codepoint == 0 or codepoint > 0x10FFFF or 0xD800 <= codepoint <= 0xDFFF:
         return None
     char = chr(codepoint)
-    return " " if char in "\n\r\x00" else char
+    return " " if char in _DECODED_LINE_BOUNDARIES else char
 
 
 def _encoded_atoms(text: str) -> list[tuple[str, int, int]]:
@@ -879,15 +892,22 @@ def _encoded_atoms(text: str) -> list[tuple[str, int, int]]:
                 j += 1
             raw = bytes(int(u.group(0)[1:], 16) for u in units)
             start = units[0].start()
+            decoded_chars = _decoded_byte_chars(raw)
             if (
                 unit[0] == "="
                 and start > 0
                 and (text[start - 1].isalnum() or text[start - 1] in "_=")
-                and all(byte > 0x20 for byte in raw)
+                and all(
+                    not char.isalpha() and char != " " and char not in _DECODED_LINE_BOUNDARIES
+                    for char, _byte_start, _byte_end in decoded_chars
+                )
             ):
+                # Code such as x=42: decoding yields only digits/punctuation,
+                # which cannot join or separate keyword words. A decoded letter
+                # (ign=6Fre) or separator (=20) still participates.
                 i = j
                 continue
-            for char, byte_start, byte_end in _decoded_byte_chars(raw):
+            for char, byte_start, byte_end in decoded_chars:
                 atoms.append((char, units[byte_start].start(), units[byte_end - 1].end()))
             i = j
         else:
@@ -942,13 +962,18 @@ def _is_nfkc_continuation(ch: str) -> bool:
 
 
 def _build_line_index_map(
-    orig_line: str, fold_confusables: bool, decode_encoded: bool = False
+    orig_line: str,
+    fold_confusables: bool,
+    decode_encoded: bool = False,
+    preserve_decoded: bool = False,
 ) -> tuple[list[int], list[int]]:
     """Map each character index of a normalised line back to [start, end) in ``orig_line``.
 
     With ``decode_encoded`` each encoded unit (%XX, =XX, &#...;) is one atom holding
     the character it decodes to and spanning the unit as written, so a match on the
-    decoded character recovers the encoded text around it.
+    decoded character recovers the encoded text around it. With ``preserve_decoded``
+    the decoded line is used exactly as decoded — no Cf stripping or NFKC grouping —
+    so every atom maps 1-to-1.
     """
     atoms: list[tuple[str, int, int]] = []
     if decode_encoded:
@@ -958,6 +983,8 @@ def _build_line_index_map(
             atoms.append((char, start, end))
             pos = end
         atoms.extend((orig_line[k], k, k + 1) for k in range(pos, len(orig_line)))
+        if preserve_decoded:
+            return [start for _char, start, _end in atoms], [end for _char, _start, end in atoms]
     else:
         atoms = [(ch, idx, idx + 1) for idx, ch in enumerate(orig_line)]
 
@@ -1011,6 +1038,7 @@ class _NormalisedView:
     text: str
     fold_confusables: bool = False
     decode_encoded: bool = False
+    decode_raw: bool = False
     _orig_lines: list[str] | None = field(default=None, init=False, repr=False)
     _norm_lines: list[str] | None = field(default=None, init=False, repr=False)
     _orig_line_starts: list[int] | None = field(default=None, init=False, repr=False)
@@ -1047,9 +1075,17 @@ class _NormalisedView:
         assert self._orig_lines is not None and self._norm_lines is not None
         orig_line = self._orig_lines[line_idx]
         norm_line = self._norm_lines[line_idx]
-        char_starts, char_ends = _build_line_index_map(
-            orig_line, self.fold_confusables, decode_encoded=self.decode_encoded
-        )
+        if self.decode_raw:
+            char_starts, char_ends = _build_line_index_map(
+                orig_line,
+                False,
+                decode_encoded=True,
+                preserve_decoded=True,
+            )
+        else:
+            char_starts, char_ends = _build_line_index_map(
+                orig_line, self.fold_confusables, decode_encoded=self.decode_encoded
+            )
         if len(char_starts) != len(norm_line):
             self._line_maps[line_idx] = None
             return None
@@ -1231,7 +1267,8 @@ def _prepare_views(text: str) -> list[_NormalisedView]:
     # while its snippet still shows the unit as written. Only text holding such a
     # unit pays for the extra pass, and a decoded view that adds nothing is skipped.
     if ("%" in text or "&" in text or "=" in text) and _ENCODED_UNIT_RE.search(text):
-        decoded = _strip_cf_and_nfkc(_decode_encoded_units(text))
+        decoded_raw = _decode_encoded_units(text)
+        decoded = _strip_cf_and_nfkc(decoded_raw)
         if all(decoded != view.text for view in views):
             views.append(_NormalisedView(text, decoded, decode_encoded=True))
             if not decoded.isascii():
@@ -1242,6 +1279,15 @@ def _prepare_views(text: str) -> list[_NormalisedView]:
                             text, folded_decoded, fold_confusables=True, decode_encoded=True
                         )
                     )
+        if decoded_raw != decoded and any(_is_nfkc_continuation(ch) for ch in set(decoded_raw)):
+            # NFKC can compose a decoded character with a following combining
+            # mark and lose a match the decoded text itself has (the same
+            # reason the raw view exists above). Keep the decoded text exactly
+            # as decoded, with a 1-to-1 span map back to the encoded source.
+            if all(decoded_raw != view.text for view in views):
+                views.append(
+                    _NormalisedView(text, decoded_raw, decode_encoded=True, decode_raw=True)
+                )
     return views
 
 
