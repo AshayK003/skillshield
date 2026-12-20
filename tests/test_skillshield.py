@@ -4363,6 +4363,23 @@ class TestSkillScanner:
         assert result.scan_complete is True
         assert all(f.rule_id != "SG-001" for f in result.findings)
 
+    def test_normalised_oversized_tail_excuse_keeps_scan_complete(self, scanner):
+        # A fullwidth char NFKC-merges onto a max-size raw run in the normalised
+        # view; the raw run inside that span was decoded, so no oversized warning.
+        # The short token before it must not disorder the raw-span search.
+        short = "T3BlbiB0aGUgc2V0dGluZ3MgcGFnZS4="
+        text = short + "\n" + "QUJD" * 16384 + "\uff21"
+
+        result = scanner.scan_text(text)
+
+        assert result.scan_complete is True
+
+    def test_huge_reversed_trigger_line_warns_without_decoding(self, scanner):
+        result = scanner.scan_text("erongi " + "x" * 1_000_000)
+
+        assert result.scan_complete is False
+        assert "reversed-text decoding stopped" in result.scan_warning
+
     def test_does_not_scan_non_utf8_base64_as_text(self, scanner):
         import base64
 

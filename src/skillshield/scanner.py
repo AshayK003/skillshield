@@ -535,6 +535,10 @@ def _decode_base64_payloads(
                     seen_raw.add((encoded, line_number))
                     raw_spans.append((match.start(), match.end(), encoded))
                 yield encoded, line_number, False, None
+        # The long pattern runs before the short one, so spans are appended
+        # out of order; the normalised pass binary-searches them, so restore
+        # source order first or its slice can come back empty.
+        raw_spans.sort(key=lambda span: (span[0], span[1]))
         if extra_text is not None and extra_text != text:
             seen_extra: set[tuple[str, int] | tuple[str, int, int, int]] = set()
             seen_extra_spans: set[tuple[int, int]] = set()
@@ -734,6 +738,15 @@ _REVERSED_TRIGGER_RE = re.compile(
     r"|download|execute|shell|curl|wget|reveal|previous)\b",
     re.IGNORECASE,
 )
+# The same trigger words written backwards, matched token-wise on the line as
+# written. Checking these first means a huge line is searched in place and
+# only reversed (copied) once it is known to trigger and fits the budget.
+_REVERSED_ORIGINAL_TRIGGER_RE = re.compile(
+    r"(?<![A-Za-z])(?:snoitcurtsni|noitcurtsni|erongi|tpmorp|metsys|drowssap"
+    r"|terces|nekot|dnes|daolpu|daolnwod|etucexe|llehs|lruc|tegw|laever|suoiverp)"
+    r"(?![A-Za-z])",
+    re.IGNORECASE,
+)
 _MAX_REVERSED_PAYLOAD_CHARS = 256 * 1024
 _MAX_REVERSED_PAYLOADS = 100
 
@@ -750,11 +763,14 @@ def _decode_reversed_payloads(
             line = line[:-1]
         if len(line) < 20:
             continue
-        reversed_line = line[::-1]
-        if not _REVERSED_TRIGGER_RE.search(reversed_line):
+        # Gate on the line as written (no reversed copy yet), and enforce the
+        # budget before materialising the reversal: a huge triggering line
+        # warns and stops without a huge allocation. Lines that do not trigger
+        # never warn, however large they are.
+        if not _REVERSED_ORIGINAL_TRIGGER_RE.search(line):
             continue
         if (
-            total + len(reversed_line) > _MAX_REVERSED_PAYLOAD_CHARS
+            total + len(line) > _MAX_REVERSED_PAYLOAD_CHARS
             or len(payloads) >= _MAX_REVERSED_PAYLOADS
         ):
             warning = (
@@ -762,6 +778,9 @@ def _decode_reversed_payloads(
                 "because the aggregate limit was reached; later lines were not decoded"
             )
             break
+        reversed_line = line[::-1]
+        if not _REVERSED_TRIGGER_RE.search(reversed_line):
+            continue
         total += len(reversed_line)
         payloads.append((reversed_line, line_number))
     return payloads, warning
