@@ -899,7 +899,9 @@ def _encoded_atoms(text: str) -> list[tuple[str, int, int]]:
                 and start > 0
                 and (text[start - 1].isalnum() or text[start - 1] in "_=")
                 and all(
-                    not char.isalpha() and char != " " and char not in _DECODED_LINE_BOUNDARIES
+                    not char.isalpha()
+                    and not char.isspace()
+                    and char not in _DECODED_LINE_BOUNDARIES
                     for char, _byte_start, _byte_end in decoded_chars
                 )
             ):
