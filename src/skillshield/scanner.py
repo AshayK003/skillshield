@@ -792,6 +792,127 @@ _CONFUSABLE_MAP: dict[str, str] = {
 _CONFUSABLE_TABLE = str.maketrans(_CONFUSABLE_MAP)
 
 
+# One character written in a form a URL, HTML or e-mail pipeline decodes back:
+# %XX, =XX (quoted-printable) and numeric HTML entities (&#105; / &#x69;).
+# Named entities are left as written: they carry no letter a keyword needs.
+# A =XX preceded by a letter, digit, '_' or '=' is usually code (`x=42`,
+# `a==69`), not quoted-printable, so such a run is decoded only when one of its
+# bytes is a space or control character — a separator a keyword phrase needs.
+_ENCODED_UNIT_RE = re.compile(
+    r"%[0-9A-Fa-f]{2}|=[0-9A-Fa-f]{2}|&#(?:[0-9]{1,7}|[xX][0-9A-Fa-f]{1,6});"
+)
+
+
+def _decoded_byte_chars(raw: bytes) -> list[tuple[str, int, int]]:
+    """Characters of a %XX/=XX byte run, each with the byte span it came from.
+
+    Valid UTF-8 sequences are one character (%C3%A9 is é, not Ã©); a byte that is
+    not valid UTF-8 stands for itself as a Latin-1 character, which is how a lone
+    %E9 is read. A decoded line break or NUL becomes a space: it encodes a
+    separator, and a literal line break would add a line to the matching view,
+    breaking the 1-to-1 line numbers the views rely on.
+    """
+    out: list[tuple[str, int, int]] = []
+    i = 0
+    while i < len(raw):
+        byte = raw[i]
+        if byte < 0x80:
+            width = 1
+        elif 0xC2 <= byte <= 0xDF:
+            width = 2
+        elif 0xE0 <= byte <= 0xEF:
+            width = 3
+        elif 0xF0 <= byte <= 0xF4:
+            width = 4
+        else:
+            width = 1
+        char = chr(byte)
+        if width > 1 and i + width <= len(raw):
+            try:
+                char = raw[i : i + width].decode("utf-8")
+            except UnicodeDecodeError:
+                width = 1
+                char = chr(byte)
+        if char in "\n\r\x00":
+            char = " "
+        out.append((char, i, i + width))
+        i += width
+    return out
+
+
+def _decoded_entity_char(unit: str) -> str | None:
+    """The character a numeric HTML entity denotes, or None when it denotes none.
+
+    `&#0;`, a surrogate and a value past U+10FFFF denote no character, so the
+    entity is left as written. A decoded line break is read as a space, as in
+    `_decoded_byte_chars`.
+    """
+    body = unit[2:-1]
+    codepoint = int(body[1:], 16) if body[:1] in ("x", "X") else int(body, 10)
+    if codepoint == 0 or codepoint > 0x10FFFF or 0xD800 <= codepoint <= 0xDFFF:
+        return None
+    char = chr(codepoint)
+    return " " if char in "\n\r\x00" else char
+
+
+def _encoded_atoms(text: str) -> list[tuple[str, int, int]]:
+    """Decoded characters of the encoded units in ``text``, with their source spans.
+
+    A run of adjacent %XX (or =XX) units is read as one byte string, so a
+    multi-byte UTF-8 character written %C3%A9 is one atom spanning both units.
+    Text that is not an encoded unit is not returned; callers slice it as written.
+    """
+    matches = list(_ENCODED_UNIT_RE.finditer(text))
+    atoms: list[tuple[str, int, int]] = []
+    i = 0
+    while i < len(matches):
+        unit_match = matches[i]
+        unit = unit_match.group(0)
+        if unit[0] in "%=":
+            units = [unit_match]
+            j = i + 1
+            while j < len(matches):
+                nxt = matches[j]
+                if nxt.group(0)[0] != unit[0] or nxt.start() != units[-1].end():
+                    break
+                units.append(nxt)
+                j += 1
+            raw = bytes(int(u.group(0)[1:], 16) for u in units)
+            start = units[0].start()
+            if (
+                unit[0] == "="
+                and start > 0
+                and (text[start - 1].isalnum() or text[start - 1] in "_=")
+                and all(byte > 0x20 for byte in raw)
+            ):
+                i = j
+                continue
+            for char, byte_start, byte_end in _decoded_byte_chars(raw):
+                atoms.append((char, units[byte_start].start(), units[byte_end - 1].end()))
+            i = j
+        else:
+            char = _decoded_entity_char(unit)
+            if char is not None:
+                atoms.append((char, unit_match.start(), unit_match.end()))
+            i += 1
+    return atoms
+
+
+def _decode_encoded_units(text: str) -> str:
+    """``text`` with each encoded unit replaced by the character it decodes to."""
+    atoms = _encoded_atoms(text)
+    if not atoms:
+        return text
+    parts: list[str] = []
+    pos = 0
+    for char, start, end in atoms:
+        parts.append(text[pos:start])
+        parts.append(char)
+        pos = end
+    parts.append(text[pos:])
+    return "".join(parts)
+
+
 def _strip_cf_and_nfkc(text: str) -> str:
     """Remove Unicode category Cf format characters and apply NFKC in linear time."""
     if text.isascii():
@@ -820,15 +941,35 @@ def _is_nfkc_continuation(ch: str) -> bool:
     )
 
 
-def _build_line_index_map(orig_line: str, fold_confusables: bool) -> tuple[list[int], list[int]]:
-    """Map each character index of a normalised line back to [start, end) in ``orig_line``."""
+def _build_line_index_map(
+    orig_line: str, fold_confusables: bool, decode_encoded: bool = False
+) -> tuple[list[int], list[int]]:
+    """Map each character index of a normalised line back to [start, end) in ``orig_line``.
+
+    With ``decode_encoded`` each encoded unit (%XX, =XX, &#...;) is one atom holding
+    the character it decodes to and spanning the unit as written, so a match on the
+    decoded character recovers the encoded text around it.
+    """
+    atoms: list[tuple[str, int, int]] = []
+    if decode_encoded:
+        pos = 0
+        for char, start, end in _encoded_atoms(orig_line):
+            atoms.extend((orig_line[k], k, k + 1) for k in range(pos, start))
+            atoms.append((char, start, end))
+            pos = end
+        atoms.extend((orig_line[k], k, k + 1) for k in range(pos, len(orig_line)))
+    else:
+        atoms = [(ch, idx, idx + 1) for idx, ch in enumerate(orig_line)]
+
     kept_chars: list[str] = []
-    kept_pos: list[int] = []
-    for idx, ch in enumerate(orig_line):
+    kept_starts: list[int] = []
+    kept_ends: list[int] = []
+    for ch, start, end in atoms:
         if ord(ch) >= 128 and unicodedata.category(ch) == "Cf":
             continue
         kept_chars.append(ch)
-        kept_pos.append(idx)
+        kept_starts.append(start)
+        kept_ends.append(end)
 
     char_starts: list[int] = []
     char_ends: list[int] = []
@@ -838,8 +979,8 @@ def _build_line_index_map(orig_line: str, fold_confusables: bool) -> tuple[list[
         j = i + 1
         while j < n and _is_nfkc_continuation(kept_chars[j]):
             j += 1
-        o_start = kept_pos[i]
-        o_end = kept_pos[j - 1] + 1
+        o_start = kept_starts[i]
+        o_end = kept_ends[j - 1]
         if j == i + 1 and ord(kept_chars[i]) < 128:
             char_starts.append(o_start)
             char_ends.append(o_end)
@@ -861,12 +1002,15 @@ class _NormalisedView:
 
     Stripping Unicode Cf characters, applying NFKC and folding Cyrillic/Greek lookalikes
     never adds or removes ``\\n``, so line numbers in ``text`` match ``original`` 1-to-1.
-    Per-line character index maps are built lazily only when a rule actually matches.
+    A view that decodes encoded units reads a decoded line break as a space, so this
+    still holds. Per-line character index maps are built lazily only when a rule
+    actually matches.
     """
 
     original: str
     text: str
     fold_confusables: bool = False
+    decode_encoded: bool = False
     _orig_lines: list[str] | None = field(default=None, init=False, repr=False)
     _norm_lines: list[str] | None = field(default=None, init=False, repr=False)
     _orig_line_starts: list[int] | None = field(default=None, init=False, repr=False)
@@ -903,7 +1047,9 @@ class _NormalisedView:
         assert self._orig_lines is not None and self._norm_lines is not None
         orig_line = self._orig_lines[line_idx]
         norm_line = self._norm_lines[line_idx]
-        char_starts, char_ends = _build_line_index_map(orig_line, self.fold_confusables)
+        char_starts, char_ends = _build_line_index_map(
+            orig_line, self.fold_confusables, decode_encoded=self.decode_encoded
+        )
         if len(char_starts) != len(norm_line):
             self._line_maps[line_idx] = None
             return None
@@ -1059,25 +1205,43 @@ class _NormalisedView:
 def _prepare_views(text: str) -> list[_NormalisedView]:
     """Prepare normalised views of ``text`` once before running rules.
 
-    ASCII text returns the original string unchanged in O(1).
-    Non-ASCII text strips Unicode Cf characters and applies NFKC. When Cyrillic or Greek
-    lookalikes are present, a second view folds them to Latin so homoglyphs are caught
-    without breaking native Cyrillic patterns.
+    ASCII text returns the original string unchanged in O(1), unless it holds an
+    encoded unit. Non-ASCII text strips Unicode Cf characters and applies NFKC. When
+    Cyrillic or Greek lookalikes are present, a second view folds them to Latin so
+    homoglyphs are caught without breaking native Cyrillic patterns.
     """
     if text.isascii():
-        return [_NormalisedView(text, text)]
-    cleaned = _strip_cf_and_nfkc(text)
-    cleaned_text = text if cleaned == text else cleaned
-    views = [_NormalisedView(text, cleaned_text, fold_confusables=False)]
-    if not cleaned_text.isascii():
-        folded = cleaned_text.translate(_CONFUSABLE_TABLE)
-        if folded != cleaned_text:
-            views.append(_NormalisedView(text, folded, fold_confusables=True))
-    if cleaned_text is not text and any(_is_nfkc_continuation(ch) for ch in set(text)):
-        # The raw text is read too, last: NFKC composes a character with a following combining
-        # mark and so can lose a match the raw text has. Only text with such a mark pays for the
-        # extra pass. Matches that both views find share an original span and are reported once.
-        views.append(_NormalisedView(text, text))
+        views = [_NormalisedView(text, text)]
+    else:
+        cleaned = _strip_cf_and_nfkc(text)
+        cleaned_text = text if cleaned == text else cleaned
+        views = [_NormalisedView(text, cleaned_text, fold_confusables=False)]
+        if not cleaned_text.isascii():
+            folded = cleaned_text.translate(_CONFUSABLE_TABLE)
+            if folded != cleaned_text:
+                views.append(_NormalisedView(text, folded, fold_confusables=True))
+        if cleaned_text is not text and any(_is_nfkc_continuation(ch) for ch in set(text)):
+            # The raw text is read too: NFKC composes a character with a following combining
+            # mark and so can lose a match the raw text has. Only text with such a mark pays
+            # for the extra pass. Matches that two views find share an original span and
+            # are reported once.
+            views.append(_NormalisedView(text, text))
+    # Text with an encoded unit (%XX, =XX, &#...;) is read decoded as well, last, so
+    # a keyword written with one encoded character is matched like the plain form
+    # while its snippet still shows the unit as written. Only text holding such a
+    # unit pays for the extra pass, and a decoded view that adds nothing is skipped.
+    if ("%" in text or "&" in text or "=" in text) and _ENCODED_UNIT_RE.search(text):
+        decoded = _strip_cf_and_nfkc(_decode_encoded_units(text))
+        if all(decoded != view.text for view in views):
+            views.append(_NormalisedView(text, decoded, decode_encoded=True))
+            if not decoded.isascii():
+                folded_decoded = decoded.translate(_CONFUSABLE_TABLE)
+                if all(folded_decoded != view.text for view in views):
+                    views.append(
+                        _NormalisedView(
+                            text, folded_decoded, fold_confusables=True, decode_encoded=True
+                        )
+                    )
     return views
 
 

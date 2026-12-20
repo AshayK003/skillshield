@@ -4,6 +4,10 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Fixed
+
+- Text normalisation now also reads a percent-encoded (%69), numeric HTML entity (&#105; / &#x69;) or quoted-printable (=69) character as the character it decodes to in a matching view, so an injection phrase written with one encoded character is flagged by SG-001 like the plain form, with the encoded text kept in the snippet. Benign URLs, code and documents that merely contain %69, &#105; or =69 are not flagged (#381, by @AshayK003).
+
 ## [1.5.0] - 2026-12-13
 
 ### Upgrade notes
