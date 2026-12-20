@@ -4,6 +4,10 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Fixed
+
+- Encoded instructions are now decoded and read by the other rules, not only long Base64 runs: short Base64 payloads, continuous hex strings and `0xNN` byte lists, and lines written backwards are scanned as decoded views, with snippets naming the decoding (#361, by @AshayK003).
+
 ## [1.5.0] - 2026-12-13
 
 ### Upgrade notes
