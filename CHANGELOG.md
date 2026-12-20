@@ -4,6 +4,10 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Fixed
+
+- Folder scans now match tooling folder names case-insensitively, so `NODE_MODULES/`, `__PYCACHE__/` and `.GIT/` are skipped like their lowercase spellings; a mixed-case venv folder is still read unless it holds a `pyvenv.cfg` (#387, by @AshayK003).
+
 ## [1.5.0] - 2026-12-13
 
 ### Upgrade notes
