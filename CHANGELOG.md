@@ -4,6 +4,10 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Fixed
+
+- SG-005 now also flags bare AWS access-key IDs (`AKIA`/`ASIA` + 16), Stripe live secret keys (`sk_live_...`) and Slack bot tokens (`xoxb-...`) when they appear without a surrounding credential assignment, while documentation stand-ins such as AWS's published `...EXAMPLE` key stay unflagged (#389, by @AshayK003).
+
 ## [1.5.0] - 2026-12-13
 
 ### Upgrade notes
