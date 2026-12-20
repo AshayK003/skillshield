@@ -858,8 +858,8 @@ Examples:
         default=None,
         metavar="EXT",
         help="Only scan files with this extension, replacing the default set, "
-        "such as md (repeatable); recognised rule, listing and compiled "
-        "files are still read",
+        "such as md (repeatable); recognised rule files, JSONL tool "
+        "listings and compiled files are still read",
     )
     p_scan.add_argument(
         "--fail-on",
