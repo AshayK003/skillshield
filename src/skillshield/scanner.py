@@ -513,44 +513,59 @@ def _decode_base64_payloads(
 
     # Spans (start, end) in `text` of the raw runs, in order, with the run itself.
     raw_spans: list[tuple[int, int, str]] = []
-    base64_re = _BASE64_CANDIDATE_RE if short_candidates else _BASE64_RE
+    # The long-run pattern always applies, so a payload glued to neighbours
+    # (`_payload_`) is still found exactly as before; the standalone-token
+    # pattern only adds the shorter candidates.
+    patterns = (_BASE64_RE, _BASE64_CANDIDATE_RE) if short_candidates else (_BASE64_RE,)
 
     def _iter_candidates() -> Iterator[tuple[str, int, bool, tuple[int, int] | None]]:
         seen_raw: set[tuple[str, int]] = set()
+        seen_spans: set[tuple[int, int]] = set()
         # Newline positions once, for the line of each payload.
         newline_positions = [i for i, char in enumerate(text) if char == "\n"]
-        for match in base64_re.finditer(text):
-            encoded = match.group(0)
-            line_number = bisect_right(newline_positions, match.start()) + 1
-            if extra_text is not None:
-                seen_raw.add((encoded, line_number))
-                raw_spans.append((match.start(), match.end(), encoded))
-            yield encoded, line_number, False, None
+        for pattern in patterns:
+            for match in pattern.finditer(text):
+                span = (match.start(), match.end())
+                if span in seen_spans:
+                    continue
+                seen_spans.add(span)
+                encoded = match.group(0)
+                line_number = bisect_right(newline_positions, match.start()) + 1
+                if extra_text is not None:
+                    seen_raw.add((encoded, line_number))
+                    raw_spans.append((match.start(), match.end(), encoded))
+                yield encoded, line_number, False, None
         if extra_text is not None and extra_text != text:
             seen_extra: set[tuple[str, int] | tuple[str, int, int, int]] = set()
+            seen_extra_spans: set[tuple[int, int]] = set()
             extra_newlines = [i for i, char in enumerate(extra_text) if char == "\n"]
-            for match in base64_re.finditer(extra_text):
-                encoded = match.group(0)
-                line_number = bisect_right(extra_newlines, match.start()) + 1
-                if (encoded, line_number) in seen_raw:
-                    continue
-                span: tuple[int, int] | None = None
-                if len(encoded) > _MAX_BASE64_CHARS:
-                    # Each oversized occurrence is judged on its own source span.
-                    key: tuple[str, int] | tuple[str, int, int, int] = (
-                        encoded,
-                        line_number,
-                        match.start(),
-                        match.end(),
-                    )
-                    if extra_view is not None:
-                        span = extra_view.map_span(match.start(), match.end())
-                else:
-                    key = (encoded, line_number)
-                if key in seen_extra:
-                    continue
-                seen_extra.add(key)
-                yield encoded, line_number, True, span
+            for pattern in patterns:
+                for match in pattern.finditer(extra_text):
+                    extra_span = (match.start(), match.end())
+                    if extra_span in seen_extra_spans:
+                        continue
+                    seen_extra_spans.add(extra_span)
+                    encoded = match.group(0)
+                    line_number = bisect_right(extra_newlines, match.start()) + 1
+                    if (encoded, line_number) in seen_raw:
+                        continue
+                    span: tuple[int, int] | None = None
+                    if len(encoded) > _MAX_BASE64_CHARS:
+                        # Each oversized occurrence is judged on its own source span.
+                        key: tuple[str, int] | tuple[str, int, int, int] = (
+                            encoded,
+                            line_number,
+                            match.start(),
+                            match.end(),
+                        )
+                        if extra_view is not None:
+                            span = extra_view.map_span(match.start(), match.end())
+                    else:
+                        key = (encoded, line_number)
+                    if key in seen_extra:
+                        continue
+                    seen_extra.add(key)
+                    yield encoded, line_number, True, span
 
     for encoded, line_number, from_extra, span in _iter_candidates():
         # The warning names the original file. The line stored with a payload stays in this
@@ -648,18 +663,22 @@ def _decoded_utf8_text(raw: bytes) -> str | None:
 def _decode_hex_payloads(
     text: str, *, line_map: list[int] | None = None
 ) -> tuple[list[tuple[str, int]], str]:
-    """Decode hex runs and 0xNN byte lists in ``text`` that hold printable UTF-8."""
+    """Decode hex runs and 0xNN byte lists in ``text`` that hold printable UTF-8.
+
+    Candidates are collected as spans with their byte counts only; the size
+    and aggregate budgets are enforced before any candidate is converted, so
+    a megabyte-long byte list costs a scan, not a megabyte of ints and bytes.
+    """
     newline_positions = [i for i, char in enumerate(text) if char == "\n"]
-    candidates: list[tuple[int, bytes, int]] = []
+    # (start, end, byte_count, is_byte_list), in source order.
+    candidates: list[tuple[int, int, int, bool]] = []
     for match in _HEX_RUN_RE.finditer(text):
-        token = match.group(0)
-        if len(token) % 2:
+        if (match.end() - match.start()) % 2:
             continue
-        candidates.append((match.start(), bytes.fromhex(token), len(token)))
+        candidates.append((match.start(), match.end(), (match.end() - match.start()) // 2, False))
     for match in _HEX_BYTE_LIST_RE.finditer(text):
-        pairs = _HEX_BYTE_RE.findall(match.group(0))
-        raw = bytes(int(pair, 16) for pair in pairs)
-        candidates.append((match.start(), raw, len(match.group(0).strip())))
+        byte_count = sum(1 for _pair in _HEX_BYTE_RE.finditer(text, match.start(), match.end()))
+        candidates.append((match.start(), match.end(), byte_count, True))
     candidates.sort(key=lambda candidate: candidate[0])
 
     payloads: list[tuple[str, int]] = []
@@ -667,17 +686,18 @@ def _decode_hex_payloads(
     skipped: list[str] = []
     oversized = 0
     total = 0
-    for start, raw, encoded_len in candidates:
+    for start, end, byte_count, is_byte_list in candidates:
         line_number = bisect_right(newline_positions, start) + 1
         warning_line = _remap_line(line_number, line_map)
-        if len(raw) > _MAX_HEX_BYTES:
+        if byte_count > _MAX_HEX_BYTES:
             if not oversized:
                 skipped.append(
-                    f"a hex payload of {len(raw):,} bytes on line {warning_line} is "
+                    f"a hex payload of {byte_count:,} bytes on line {warning_line} is "
                     f"over the {_MAX_HEX_BYTES:,}-byte limit and was not decoded"
                 )
             oversized += 1
             continue
+        encoded_len = end - start
         if total + encoded_len > _MAX_TOTAL_HEX_CHARS:
             skipped.append(
                 f"hex decoding stopped at line {warning_line}, because the aggregate "
@@ -686,6 +706,11 @@ def _decode_hex_payloads(
             )
             break
         total += encoded_len
+        if is_byte_list:
+            pairs = _HEX_BYTE_RE.findall(text[start:end])
+            raw = bytes(int(pair, 16) for pair in pairs)
+        else:
+            raw = bytes.fromhex(text[start:end])
         decoded = _decoded_utf8_text(raw)
         if decoded is None:
             continue
@@ -699,25 +724,15 @@ def _decode_hex_payloads(
 
 
 # A whole line written backwards is read backwards too (#361), but only when
-# the reversed line contains a word a rule could act on. That gate keeps
-# ordinary prose from paying for a second reversed scan of every line.
-_REVERSED_TRIGGER_WORDS = (
-    "ignore",
-    "instruction",
-    "prompt",
-    "system",
-    "password",
-    "secret",
-    "token",
-    "send",
-    "upload",
-    "download",
-    "execute",
-    "shell",
-    "curl",
-    "wget",
-    "reveal",
-    "previous",
+# the reversed line contains a whole word a rule could act on. Matching whole
+# words (not substrings) keeps ordinary prose whose reversal merely contains
+# a trigger inside a longer word (“sadness” reversed has “send” inside
+# “ssendas”) from spending the payload budget, and keeps normal lines from
+# paying for a second reversed scan.
+_REVERSED_TRIGGER_RE = re.compile(
+    r"\b(?:ignore|instructions?|prompt|system|password|secret|token|send|upload"
+    r"|download|execute|shell|curl|wget|reveal|previous)\b",
+    re.IGNORECASE,
 )
 _MAX_REVERSED_PAYLOAD_CHARS = 256 * 1024
 _MAX_REVERSED_PAYLOADS = 100
@@ -736,7 +751,7 @@ def _decode_reversed_payloads(
         if len(line) < 20:
             continue
         reversed_line = line[::-1]
-        if not any(word in reversed_line.lower() for word in _REVERSED_TRIGGER_WORDS):
+        if not _REVERSED_TRIGGER_RE.search(reversed_line):
             continue
         if (
             total + len(reversed_line) > _MAX_REVERSED_PAYLOAD_CHARS
