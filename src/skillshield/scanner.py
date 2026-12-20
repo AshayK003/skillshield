@@ -795,11 +795,12 @@ _CONFUSABLE_TABLE = str.maketrans(_CONFUSABLE_MAP)
 # One character written in a form a URL, HTML or e-mail pipeline decodes back:
 # %XX, =XX (quoted-printable) and numeric HTML entities (&#105; / &#x69;).
 # Named entities are left as written: they carry no letter a keyword needs.
-# A =XX preceded by a letter, digit, '_' or '=' is usually code (`x=42`,
-# `a==69`), not quoted-printable, so such a run is decoded only when one of its
-# bytes yields a letter, space or control character — the characters that can
-# join or separate the words of a keyword phrase. Punctuation/digit-only runs
-# such as `x=42` are left as written.
+# A =XX preceded by a letter, digit, '_' or '=' is usually code, not
+# quoted-printable, so such a run is decoded only when one of its bytes yields
+# a letter, space or control character — the characters that can join or
+# separate the words of a keyword phrase. Runs decoding only to digits or
+# punctuation (e.g. `x=39` -> `x9`, `x=2B` -> `x+`) are left as written.
+# (`x=42` decodes to `xB` and does participate; it simply matches no rule.)
 _ENCODED_UNIT_RE = re.compile(
     r"%[0-9A-Fa-f]{2}|=[0-9A-Fa-f]{2}|&#(?:[0-9]{1,7}|[xX][0-9A-Fa-f]{1,6});"
 )
@@ -902,9 +903,9 @@ def _encoded_atoms(text: str) -> list[tuple[str, int, int]]:
                     for char, _byte_start, _byte_end in decoded_chars
                 )
             ):
-                # Code such as x=42: decoding yields only digits/punctuation,
-                # which cannot join or separate keyword words. A decoded letter
-                # (ign=6Fre) or separator (=20) still participates.
+                # Decoding yields only digits/punctuation, which cannot join
+                # or separate keyword words. A decoded letter (ign=6Fre) or
+                # separator (=20) still participates.
                 i = j
                 continue
             for char, byte_start, byte_end in decoded_chars:
